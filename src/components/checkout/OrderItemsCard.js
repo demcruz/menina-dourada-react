@@ -2,10 +2,10 @@ import React from 'react';
 
 const formatCurrency = (value) => (parseFloat(value) || 0).toFixed(2).replace('.', ',');
 
-const OrderItemsCard = ({ items, subtotal, shippingCost = 0, compact = false }) => {
+const OrderItemsCard = ({ items, subtotal, shippingCost = 0, couponDiscount = 0, appliedCoupon = null, compact = false }) => {
   if (!items || items.length === 0) return null;
 
-  const total = subtotal + shippingCost;
+  const total = subtotal + shippingCost - couponDiscount;
   const isFreeShipping = shippingCost === 0;
 
   return (
@@ -63,6 +63,12 @@ const OrderItemsCard = ({ items, subtotal, shippingCost = 0, compact = false }) 
             <span>R$ {formatCurrency(shippingCost)}</span>
           )}
         </div>
+        {couponDiscount > 0 && (
+          <div className="checkout-order-items-row checkout-order-discount">
+            <span>Desconto{appliedCoupon ? ` (${appliedCoupon})` : ''}</span>
+            <span className="checkout-order-discount-value">− R$ {formatCurrency(couponDiscount)}</span>
+          </div>
+        )}
         <div className="checkout-order-items-row checkout-order-total">
           <span>Total</span>
           <span>R$ {formatCurrency(total)}</span>

@@ -62,8 +62,9 @@ const TermosPage = () => (
           <li>Os preços exibidos são em Reais (BRL) e incluem impostos aplicáveis</li>
           <li>O frete é calculado no checkout com base no CEP de entrega</li>
           <li>
-            Frete grátis para compras acima de{' '}
-            <strong>R$ {BUSINESS.freeShipping.toFixed(2).replace('.', ',')}</strong>
+            Frete grátis para todo o Brasil em compras a partir de{' '}
+            <strong>R$ {BUSINESS.freeShipping.toFixed(2).replace('.', ',')}</strong> em produtos,
+            após descontos, na opção de entrega mais econômica
           </li>
           <li>O pedido é confirmado após a aprovação do pagamento</li>
           <li>Nos reservamos o direito de cancelar pedidos com suspeita de fraude</li>

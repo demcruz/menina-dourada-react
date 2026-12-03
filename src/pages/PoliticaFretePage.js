@@ -58,15 +58,18 @@ const PoliticaFretePage = () => (
           <li><strong>Transportadoras parceiras</strong> — conforme disponibilidade na sua região</li>
         </ul>
         <p style={{ marginTop: '0.75rem' }}>
-          O prazo e o valor do frete são calculados automaticamente no carrinho. Basta inserir o
-          CEP e clicar em <strong>"Calcular Frete"</strong>.
+          O prazo e o valor do frete aparecem no checkout assim que você informa o CEP de
+          entrega. Você escolhe entre as opções disponíveis para a sua região.
         </p>
       </div>
 
       <div className="inst-section">
         <h2>🎁 Frete Grátis</h2>
         <p>
-          Oferecemos <strong>frete grátis</strong> para compras acima de <strong>R$ 250,00</strong>.
+          Oferecemos <strong>frete grátis</strong> para todo o Brasil em compras a partir de{' '}
+          <strong>R$ 250,00</strong> em produtos, já considerando o desconto de cupons. O benefício
+          vale para a opção de entrega mais econômica; as demais opções continuam disponíveis
+          pelo valor normal.
         </p>
         <div className="inst-highlight">
           <p>Combine peças e aproveite o frete grátis na sua compra!</p>

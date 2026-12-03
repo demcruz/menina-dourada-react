@@ -1,599 +1,640 @@
-/* Contact Widget - Menina Dourada Style */
+/* ============================================================
+   ContactWidget — Menina Dourada
+   ============================================================ */
 
-/* ========================================
-   FLOATING BUTTON - Dourado Premium
-   ======================================== */
-.contact-widget-button {
+/* ── Overlay ─────────────────────────────────────────────── */
+.cw-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.35);
+    backdrop-filter: blur(2px);
+    z-index: 10000;
+    animation: cwFadeIn 200ms ease;
+}
+
+/* ── FAB (Floating Action Button) ───────────────────────── */
+.cw-fab {
     position: fixed;
     bottom: max(1.5rem, env(safe-area-inset-bottom));
     right: max(1.5rem, env(safe-area-inset-right));
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, var(--primary-gold, #d4a853) 0%, #c9983f 100%);
-    border: 2px solid rgba(255, 255, 255, 0.3);
+    height: 52px;
+    padding: 0 1.25rem 0 1rem;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #1a9e76 0%, #157a5a 100%);
+    border: 2px solid rgba(255,255,255,.25);
     cursor: pointer;
     display: flex;
     align-items: center;
-    justify-content: center;
-    box-shadow: 0 4px 20px rgba(212, 168, 83, 0.4);
-    z-index: 999;
-    transition: all 300ms ease;
+    gap: .6rem;
+    box-shadow: 0 4px 20px rgba(26,158,118,.45);
+    z-index: 10000;
+    transition: transform 250ms ease, box-shadow 250ms ease, opacity 250ms ease, bottom 250ms ease;
+    color: #fff;
+    white-space: nowrap;
 }
 
-.contact-widget-button.is-hidden {
+/* Quando o banner LGPD está visível, sobe o FAB para não ficar coberto */
+[data-lgpd-visible="true"] .cw-fab {
+    bottom: calc(max(1.5rem, env(safe-area-inset-bottom)) + 72px);
+}
+
+/* Hover só com mouse: no toque o efeito "grudava" depois do clique */
+@media (hover: hover) {
+    .cw-fab:hover {
+        transform: translateY(-2px) scale(1.03);
+        box-shadow: 0 8px 28px rgba(26,158,118,.55);
+    }
+}
+
+/* Carrinho aberto: o botão cobria o Total e o "Finalizar Compra" */
+[data-cart-open="true"] .cw-fab:not(.cw-fab--active) {
     opacity: 0;
     pointer-events: none;
-    transform: scale(0.9);
+    transform: scale(.9) translateY(6px);
 }
 
-.contact-widget-button:hover {
-    transform: scale(1.08);
-    box-shadow: 0 6px 25px rgba(212, 168, 83, 0.5);
+.cw-fab--active {
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    justify-content: center;
+    background: linear-gradient(135deg, #c9983f 0%, #d4a853 100%);
+    box-shadow: 0 4px 16px rgba(212,168,83,.4);
 }
 
-.contact-widget-button.active {
-    background: linear-gradient(135deg, #c9983f 0%, var(--primary-gold, #d4a853) 100%);
-    border-color: transparent;
+@media (hover: hover) {
+    .cw-fab--active:hover {
+        box-shadow: 0 6px 22px rgba(212,168,83,.5);
+    }
 }
 
-.contact-widget-button svg {
-    width: 26px;
-    height: 26px;
-    color: white;
+.cw-fab--hidden {
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(.9) translateY(6px);
 }
 
-.contact-widget-button i {
-    font-size: 1.25rem;
-    color: white;
+.cw-fab__wa {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
 }
 
-/* ========================================
-   OVERLAY
-   ======================================== */
-.contact-widget-overlay {
+.cw-fab__label {
+    font-size: .875rem;
+    font-weight: 700;
+    letter-spacing: .3px;
+    text-transform: uppercase;
+}
+
+/* Indicador online no FAB */
+.cw-fab__status {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.4);
+    flex-shrink: 0;
+    margin-left: .1rem;
+}
+.cw-fab__status.online {
+    background: #4ade80;
+    box-shadow: 0 0 0 2px rgba(74,222,128,.3);
+}
+
+/* Pulse sutil */
+.cw-fab::before {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: 999px;
+    border: 2px solid rgba(26,158,118,.5);
+    animation: cwPulse 2.8s ease-out infinite;
+    opacity: 0;
+    pointer-events: none;
+}
+.cw-fab--active::before { animation: none; }
+
+@keyframes cwPulse {
+    0%   { transform: scale(1);   opacity: .5; }
+    100% { transform: scale(1.25);opacity: 0;  }
+}
+
+/* ── Panel ───────────────────────────────────────────────── */
+.cw-panel {
     position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    backdrop-filter: blur(2px);
-    z-index: 998;
-    animation: fadeIn 200ms ease;
-}
-
-/* ========================================
-   PANEL - Estilo Menina Dourada
-   ======================================== */
-.contact-widget-panel {
-    position: fixed;
-    bottom: 6rem;
+    bottom: 6.5rem;
     right: 1.5rem;
-    width: 380px;
+    width: 360px;
     max-width: calc(100vw - 2rem);
-    max-height: calc(100vh - 8rem);
-    background: white;
-    border-radius: 16px;
-    box-shadow: 0 15px 50px rgba(0, 0, 0, 0.15);
-    z-index: 1000;
+    max-height: calc(100vh - 9rem);
+    background: #fff;
+    border-radius: 18px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.18);
+    z-index: 10001;
     overflow: hidden;
     opacity: 0;
     visibility: hidden;
-    transform: translateY(20px) scale(0.95);
-    transition: all 300ms ease;
+    transform: translateY(16px) scale(.97);
+    transition: opacity 250ms ease, transform 250ms ease, visibility 250ms ease;
     display: flex;
     flex-direction: column;
 }
 
-.contact-widget-panel.open {
+.cw-panel--open {
     opacity: 1;
     visibility: visible;
     transform: translateY(0) scale(1);
 }
 
-.contact-widget-panel.email-mode {
-    max-height: calc(100vh - 6rem);
+.cw-panel--email {
+    max-height: calc(100vh - 7rem);
 }
 
-/* Header */
-.contact-widget-header {
-    background: linear-gradient(135deg, var(--primary-gold, #d4a853) 0%, #c9983f 100%);
-    padding: 1rem 1.25rem;
-    color: white;
+/* ── Header ──────────────────────────────────────────────── */
+.cw-header {
+    background: linear-gradient(135deg, #1a9e76 0%, #157a5a 100%);
+    padding: .875rem 1rem;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: .75rem;
     flex-shrink: 0;
 }
 
-.contact-widget-header h2 {
-    font-family: 'Playfair Display', serif;
-    font-size: 1.25rem;
-    font-weight: 600;
-    margin: 0;
-}
-
-.contact-header-close {
-    background: rgba(255, 255, 255, 0.2);
-    border: none;
-    width: 32px;
-    height: 32px;
+.cw-header__avatar {
+    position: relative;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
+    background: rgba(255,255,255,.2);
     display: flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
-    transition: background 200ms ease;
-}
-
-.contact-header-close:hover {
-    background: rgba(255, 255, 255, 0.3);
-}
-
-.contact-header-close i {
-    color: white;
-    font-size: 0.875rem;
-}
-
-/* ========================================
-   CHAT TAB - Options
-   ======================================== */
-.contact-widget-options {
-    padding: 1.25rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.875rem;
-    flex: 1;
-    overflow-y: auto;
-}
-
-.contact-intro {
-    font-size: 0.875rem;
-    color: #444;
-    margin: 0 0 0.5rem 0;
-}
-
-.contact-option {
-    display: flex;
-    align-items: center;
-    gap: 0.875rem;
-    padding: 1rem;
-    background: white;
-    border: 1px solid #f0f0f0;
-    border-radius: 12px;
-    cursor: pointer;
-    transition: all 200ms ease;
-    text-align: left;
-    width: 100%;
-}
-
-.contact-option:hover {
-    background: var(--lighter-sand, #FAEDDF);
-    border-color: var(--lightest-sand, #F5E3CE);
-}
-
-.contact-option-info {
-    cursor: default;
-    background: var(--lighter-sand, #FAEDDF);
-    border-color: var(--lightest-sand, #F5E3CE);
-}
-
-.contact-option-info:hover {
-    transform: none;
-    background: var(--lighter-sand, #FAEDDF);
-}
-
-.contact-option-icon {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    font-weight: 700;
+    font-size: .8125rem;
+    color: #fff;
     flex-shrink: 0;
+    letter-spacing: -.5px;
 }
 
-.contact-option-icon.whatsapp {
-    background: #25D366;
+.cw-header__dot {
+    position: absolute;
+    bottom: 1px;
+    right: 1px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 2px solid #157a5a;
 }
+.cw-header__dot.online  { background: #4ade80; }
+.cw-header__dot.offline { background: #94a3b8; }
 
-.contact-option-icon.whatsapp i {
-    color: white;
-    font-size: 1.25rem;
-}
-
-.contact-option-icon.phone {
-    background: var(--light-sand, #FDF7F0);
-    border: 1px solid var(--lightest-sand, #F5E3CE);
-}
-
-.contact-option-icon.phone i {
-    color: var(--dark-sand, #7A6B43);
-    font-size: 1rem;
-}
-
-.contact-option-text {
+.cw-header__info {
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    gap: .125rem;
     min-width: 0;
 }
 
-.contact-option-text strong {
-    font-size: 0.9375rem;
+.cw-header__info strong {
+    font-size: .9375rem;
+    font-weight: 700;
+    color: #fff;
+    line-height: 1.2;
+}
+
+.cw-header__info span {
+    font-size: .75rem;
+    color: rgba(255,255,255,.8);
+}
+
+.cw-header__close {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.18);
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: #fff;
+    transition: background 150ms ease;
+    flex-shrink: 0;
+}
+.cw-header__close:hover { background: rgba(255,255,255,.3); }
+
+/* ── Chat tab ────────────────────────────────────────────── */
+.cw-chat {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* Balão de mensagem */
+.cw-bubble {
+    background: #f0fdf8;
+    border: 1px solid #bbf0de;
+    border-radius: 0 12px 12px 12px;
+    padding: .875rem 1rem;
+    max-width: 92%;
+}
+
+.cw-bubble p {
+    margin: 0;
+    font-size: .875rem;
+    color: #1a2e25;
+    line-height: 1.55;
+}
+
+.cw-bubble__hours {
+    margin-top: .375rem !important;
+    font-size: .75rem !important;
+    color: #6b8c7d !important;
+}
+
+/* Botão WhatsApp principal */
+.cw-wa-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .625rem;
+    width: 100%;
+    padding: .875rem 1rem;
+    background: #25D366;
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+    font-size: .9375rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+    box-shadow: 0 4px 14px rgba(37,211,102,.35);
+}
+
+.cw-wa-btn:hover {
+    background: #1ebe5d;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(37,211,102,.45);
+}
+
+/* Tópicos rápidos */
+.cw-topics-title {
+    font-size: .75rem;
     font-weight: 600;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    margin: 0;
+}
+
+.cw-topics {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+}
+
+.cw-topic {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .75rem .875rem;
+    background: #fff;
+    border: 1px solid #eee;
+    border-radius: 10px;
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+    transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.cw-topic:hover {
+    background: #f0fdf8;
+    border-color: #bbf0de;
+    transform: translateX(2px);
+}
+
+.cw-topic__icon {
+    width: 30px;
+    height: 30px;
+    background: #f0fdf8;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #1a9e76;
+}
+
+.cw-topic__label {
+    flex: 1;
+    font-size: .875rem;
+    font-weight: 500;
     color: #1a1a1a;
+    line-height: 1.3;
 }
 
-.contact-option-text span {
-    font-size: 0.8125rem;
-    color: #555;
-}
-
-.contact-phone {
-    font-weight: 600;
-    color: var(--primary-gold, #d4a853) !important;
-    font-size: 0.9375rem !important;
-    margin-top: 0.25rem;
-    letter-spacing: 0.02em;
-}
-
-.contact-option-arrow {
-    font-size: 0.75rem;
+.cw-topic svg:last-child {
     color: #ccc;
     flex-shrink: 0;
 }
 
-.contact-option:hover .contact-option-arrow {
-    color: var(--primary-gold, #d4a853);
+.cw-topic:hover svg:last-child {
+    color: #1a9e76;
 }
 
-/* ========================================
-   EMAIL TAB - Form
-   ======================================== */
-.contact-email-form {
-    padding: 1.25rem;
+/* Rodapé info */
+.cw-footer-info {
+    display: flex;
+    gap: .75rem;
+    flex-wrap: wrap;
+    border-top: 1px solid #f3f4f6;
+    padding-top: .75rem;
+    margin-top: .25rem;
+}
+
+.cw-footer-info span {
+    font-size: .75rem;
+    color: #888;
+}
+
+/* ── Email tab ───────────────────────────────────────────── */
+.cw-email {
     flex: 1;
     overflow-y: auto;
+    padding: 1rem;
+    -webkit-overflow-scrolling: touch;
 }
 
-.contact-form-intro {
-    font-size: 0.875rem;
+.cw-email__intro {
+    font-size: .875rem;
     color: #444;
-    margin: 0 0 1rem 0;
+    margin: 0 0 .875rem;
 }
 
-.contact-form-group {
-    margin-bottom: 0.875rem;
+.cw-field {
+    margin-bottom: .75rem;
 }
 
-.contact-form-group input,
-.contact-form-group select,
-.contact-form-group textarea {
+.cw-field input,
+.cw-field select,
+.cw-field textarea {
     width: 100%;
-    padding: 0.875rem 1rem;
-    border: 1px solid #e0e0e0;
-    border-radius: 8px;
-    font-size: 0.875rem;
+    padding: .75rem .875rem;
+    border: 1.5px solid #e5e7eb;
+    border-radius: 9px;
+    font-size: .875rem;
     font-family: inherit;
-    transition: border-color 200ms ease, box-shadow 200ms ease;
-    background: white;
+    color: #111;
+    background: #fff;
+    transition: border-color 180ms ease, box-shadow 180ms ease;
+    box-sizing: border-box;
 }
 
-.contact-form-group input:focus,
-.contact-form-group select:focus,
-.contact-form-group textarea:focus {
+.cw-field input:focus,
+.cw-field select:focus,
+.cw-field textarea:focus {
     outline: none;
-    border-color: var(--primary-gold, #d4a853);
-    box-shadow: 0 0 0 3px rgba(212, 168, 83, 0.1);
+    border-color: #1a9e76;
+    box-shadow: 0 0 0 3px rgba(26,158,118,.12);
 }
 
-.contact-form-group input::placeholder,
-.contact-form-group textarea::placeholder {
-    color: #999;
-}
+.cw-field input::placeholder,
+.cw-field textarea::placeholder { color: #9ca3af; }
 
-.contact-form-group select {
+.cw-field select {
     cursor: pointer;
     appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23666' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 1rem center;
+    background-position: right .875rem center;
     padding-right: 2.5rem;
 }
 
-.contact-form-group select option[value=""] {
-    color: #999;
-}
+.cw-field textarea { resize: vertical; min-height: 90px; }
 
-.contact-form-group textarea {
-    resize: vertical;
-    min-height: 100px;
-}
-
-.contact-form-checkbox {
-    margin-bottom: 1rem;
-}
-
-.contact-form-checkbox label {
+.cw-check {
     display: flex;
     align-items: flex-start;
-    gap: 0.5rem;
-    font-size: 0.8125rem;
-    color: #444;
+    gap: .5rem;
+    font-size: .8rem;
+    color: #555;
+    cursor: pointer;
+    margin-bottom: .875rem;
+    line-height: 1.4;
+}
+
+.cw-check input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    margin-top: 1px;
+    accent-color: #1a9e76;
+    flex-shrink: 0;
     cursor: pointer;
 }
 
-.contact-form-checkbox input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
-    margin-top: 2px;
-    accent-color: var(--primary-gold, #d4a853);
-    cursor: pointer;
-}
+.cw-check a { color: #1a9e76; text-decoration: underline; }
+.cw-check a:hover { color: #157a5a; }
 
-.contact-form-checkbox a {
-    color: var(--primary-gold, #d4a853);
-    text-decoration: underline;
-}
-
-.contact-form-checkbox a:hover {
-    color: #c9983f;
-}
-
-.contact-form-footer {
+.cw-form-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 1rem;
+    gap: .75rem;
+    margin-bottom: .75rem;
 }
 
-.contact-form-required {
-    font-size: 0.75rem;
-    color: #e74c3c;
+.cw-required {
+    font-size: .72rem;
+    color: #ef4444;
 }
 
-.contact-form-submit {
-    background: linear-gradient(135deg, var(--cta-gold-start, #D4A574) 0%, var(--cta-gold-end, #C49464) 100%);
-    color: white;
+.cw-submit {
+    background: linear-gradient(135deg, #1a9e76 0%, #157a5a 100%);
+    color: #fff;
     border: none;
-    padding: 0.75rem 1.5rem;
+    padding: .625rem 1.5rem;
     border-radius: 999px;
-    font-size: 0.875rem;
+    font-size: .875rem;
     font-weight: 700;
     cursor: pointer;
-    transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease;
-    box-shadow: var(--cta-shadow, 0 10px 22px rgba(212, 165, 116, 0.35));
+    transition: transform 150ms ease, box-shadow 150ms ease;
+    box-shadow: 0 4px 14px rgba(26,158,118,.3);
+    white-space: nowrap;
 }
 
-.contact-form-submit:hover:not(:disabled) {
-    background: linear-gradient(135deg, var(--cta-gold-hover-start, #C49464) 0%, var(--cta-gold-hover-end, #B88352) 100%);
-    box-shadow: var(--cta-shadow-hover, 0 12px 26px rgba(212, 165, 116, 0.45));
+.cw-submit:hover:not(:disabled) {
     transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(26,158,118,.4);
 }
 
-.contact-form-submit:disabled {
-    opacity: 0.7;
-    cursor: not-allowed;
-}
+.cw-submit:disabled { opacity: .7; cursor: not-allowed; }
 
-.contact-form-hours {
-    font-size: 0.75rem;
-    color: #888;
+.cw-hours-note {
+    font-size: .72rem;
+    color: #9ca3af;
     text-align: center;
     margin: 0;
-    padding-top: 0.5rem;
-    border-top: 1px solid #f0f0f0;
+    padding-top: .5rem;
+    border-top: 1px solid #f3f4f6;
 }
 
-/* Success State */
-.contact-success {
+/* Success */
+.cw-success {
     text-align: center;
     padding: 2rem 1rem;
 }
 
-.contact-success-icon {
-    width: 64px;
-    height: 64px;
-    background: linear-gradient(135deg, var(--primary-gold, #d4a853) 0%, #c9983f 100%);
+.cw-success__icon {
+    width: 60px;
+    height: 60px;
+    background: linear-gradient(135deg, #1a9e76 0%, #157a5a 100%);
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
     margin: 0 auto 1rem;
+    color: #fff;
 }
 
-.contact-success-icon i {
-    font-size: 2rem;
-    color: white;
+.cw-success h3 {
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: #111;
+    margin: 0 0 .375rem;
 }
 
-.contact-success h3 {
-    font-family: 'Playfair Display', serif;
-    font-size: 1.25rem;
-    color: #1a1a1a;
-    margin: 0 0 0.5rem 0;
+.cw-success p {
+    font-size: .875rem;
+    color: #555;
+    margin: 0 0 1.25rem;
 }
 
-.contact-success p {
-    font-size: 0.875rem;
-    color: #444;
-    margin: 0 0 1.5rem 0;
-}
-
-.contact-success-btn {
+.cw-success__btn {
     background: transparent;
-    border: 1px solid var(--primary-gold, #d4a853);
-    color: var(--primary-gold, #d4a853);
-    padding: 0.625rem 1.25rem;
+    border: 1.5px solid #1a9e76;
+    color: #1a9e76;
+    padding: .625rem 1.25rem;
     border-radius: 8px;
-    font-size: 0.875rem;
+    font-size: .875rem;
+    font-weight: 600;
     cursor: pointer;
-    transition: all 200ms ease;
+    transition: all 180ms ease;
 }
 
-.contact-success-btn:hover {
-    background: var(--primary-gold, #d4a853);
-    color: white;
+.cw-success__btn:hover {
+    background: #1a9e76;
+    color: #fff;
 }
 
-/* ========================================
-   BOTTOM NAVIGATION
-   ======================================== */
-.contact-widget-nav {
+/* ── Bottom nav ──────────────────────────────────────────── */
+.cw-nav {
     display: flex;
-    border-top: 1px solid #f0f0f0;
+    border-top: 1px solid #f3f4f6;
     flex-shrink: 0;
 }
 
-.contact-nav-item {
+.cw-nav__item {
     flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.25rem;
-    padding: 0.875rem 0.5rem;
-    background: white;
+    gap: .2rem;
+    padding: .75rem .5rem;
+    background: #fff;
     border: none;
     cursor: pointer;
-    transition: all 200ms ease;
-    color: #555;
-}
-
-.contact-nav-item:first-child {
-    border-right: 1px solid #f0f0f0;
-}
-
-.contact-nav-item:hover {
-    background: #fafafa;
-}
-
-.contact-nav-item.active {
-    color: var(--primary-gold, #d4a853);
-}
-
-.contact-nav-item i {
-    font-size: 1.125rem;
-}
-
-.contact-nav-item span {
-    font-size: 0.75rem;
+    color: #9ca3af;
+    font-size: .75rem;
     font-weight: 500;
+    transition: color 150ms ease, background 150ms ease;
+    -webkit-tap-highlight-color: transparent;
 }
 
-/* ========================================
-   MOBILE
-   ======================================== */
+.cw-nav__item:first-child { border-right: 1px solid #f3f4f6; }
+.cw-nav__item:hover { background: #fafafa; color: #555; }
+.cw-nav__item.active { color: #1a9e76; }
+
+/* ── Mobile ──────────────────────────────────────────────── */
 @media (max-width: 767px) {
-    .contact-widget-button {
+    .cw-fab {
         bottom: max(1rem, env(safe-area-inset-bottom));
         right: max(1rem, env(safe-area-inset-right));
-        width: 52px;
-        height: 52px;
+        height: 48px;
+        padding: 0 1rem 0 .875rem;
     }
-    
-    .contact-widget-button svg {
-        width: 24px;
-        height: 24px;
+
+    /* Página de produto: a barra fixa "Comprar agora" (.pdp-sticky-cta, ~69px)
+       ocupa o rodapé; o FAB sobe para não cobrir o botão de compra.
+       Fica antes da regra do LGPD para que ela prevaleça quando o banner
+       (que fica por cima da barra) estiver visível. */
+    [data-sticky-cta="true"] .cw-fab {
+        bottom: 82px;
     }
-    
-    .contact-widget-panel {
+
+    [data-lgpd-visible="true"] .cw-fab {
+        bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 88px);
+    }
+
+    .cw-fab__label { font-size: .8125rem; }
+
+    .cw-panel {
         bottom: 0;
         right: 0;
         left: 0;
         width: 100%;
         max-width: 100%;
-        max-height: 90vh;
-        border-radius: 16px 16px 0 0;
+        max-height: 88vh;
+        border-radius: 18px 18px 0 0;
     }
-    
-    .contact-widget-panel.email-mode {
-        max-height: 95vh;
+
+    .cw-panel--email { max-height: 95vh; }
+
+    .cw-field input,
+    .cw-field select,
+    .cw-field textarea { font-size: 16px; } /* Prevent iOS zoom */
+
+    .cw-form-footer { flex-direction: column; align-items: stretch; }
+    .cw-submit { width: 100%; text-align: center; }
+}
+
+/* ── Celular e tablet: só o ícone ────────────────────────────
+   O botão em pílula com "FALE CONOSCO" cobria preço, botões e textos.
+   Aqui vira um círculo de 52px (área de toque confortável), sem texto
+   e sem o pulso animado. O nome continua no aria-label para leitores de tela. */
+@media (max-width: 1023px) {
+    .cw-fab {
+        width: 52px;
+        height: 52px;
+        padding: 0;
+        gap: 0;
+        justify-content: center;
+        border-width: 0;
+        box-shadow: 0 3px 12px rgba(0,0,0,.18);
     }
-    
-    .contact-widget-header {
-        padding: 0.875rem 1rem;
+
+    .cw-fab__label,
+    .cw-fab__status {
+        display: none;
     }
-    
-    .contact-widget-header h2 {
-        font-size: 1.125rem;
+
+    .cw-fab__wa svg {
+        width: 26px;
+        height: 26px;
     }
-    
-    .contact-widget-options {
-        padding: 1rem;
-        gap: 0.75rem;
-    }
-    
-    .contact-option {
-        padding: 0.875rem;
-    }
-    
-    .contact-option-icon {
-        width: 40px;
-        height: 40px;
-    }
-    
-    .contact-option-text strong {
-        font-size: 0.875rem;
-    }
-    
-    .contact-option-text span {
-        font-size: 0.75rem;
-    }
-    
-    .contact-email-form {
-        padding: 1rem;
-    }
-    
-    .contact-form-group input,
-    .contact-form-group select,
-    .contact-form-group textarea {
-        padding: 0.75rem 0.875rem;
-        font-size: 16px; /* Prevents zoom on iOS */
-    }
-    
-    .contact-form-footer {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 0.75rem;
-    }
-    
-    .contact-form-submit {
-        width: 100%;
+
+    .cw-fab::before {
+        animation: none;
     }
 }
 
-/* ========================================
-   ANIMATIONS
-   ======================================== */
-@keyframes fadeIn {
+/* ── Animations ──────────────────────────────────────────── */
+@keyframes cwFadeIn {
     from { opacity: 0; }
-    to { opacity: 1; }
-}
-
-/* Subtle pulse */
-.contact-widget-button::before {
-    content: '';
-    position: absolute;
-    inset: -3px;
-    border-radius: 50%;
-    border: 2px solid var(--primary-gold, #d4a853);
-    animation: subtlePulse 2.5s ease-out infinite;
-    opacity: 0;
-}
-
-@keyframes subtlePulse {
-    0% {
-        transform: scale(1);
-        opacity: 0.6;
-    }
-    100% {
-        transform: scale(1.3);
-        opacity: 0;
-    }
-}
-
-.contact-widget-button.active::before {
-    animation: none;
-    opacity: 0;
+    to   { opacity: 1; }
 }

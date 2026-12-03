@@ -28,7 +28,7 @@ export const clothingStoreSchema = () => ({
   image: "https://meninadourada.shop/android-chrome-512x512.png",
   description: "Loja oficial da Menina Dourada Swim. Moda praia feminina: biquínis, maiôs, cangas e acessórios com entrega para todo o Brasil.",
   telephone: "+55 21 97313-7347",
-  email: "comercialmeninadourada@gmail.com",
+  email: "contato@meninadourada.shop",
   priceRange: "R$",
   currenciesAccepted: "BRL",
   areaServed: "BR",
@@ -46,7 +46,7 @@ export const clothingStoreSchema = () => ({
   contactPoint: {
     "@type": "ContactPoint",
     telephone: "+55 21 97313-7347",
-    email: "comercialmeninadourada@gmail.com",
+    email: "contato@meninadourada.shop",
     contactType: "customer service",
     availableLanguage: "Portuguese",
     areaServed: "BR",

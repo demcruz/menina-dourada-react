@@ -46,7 +46,7 @@ const Navbar = ({ setIsCartOpen, cart }) => {
         <nav className={`navbar-main ${isScrolled ? 'navbar-scrolled' : ''}`}>
             {/* Trust bar — sempre renderizada, oculta via CSS quando scrolled para evitar CLS */}
             <div className={`trust-bar ${isScrolled ? 'trust-bar--hidden' : ''}`} aria-hidden={isScrolled}>
-                <span>🚚 Frete grátis acima de R$ 250</span>
+                <span>🚚 Frete grátis a partir de R$ 250</span>
                 <span className="trust-bar-divider">·</span>
                 <span>🔒 Pagamento seguro</span>
                 <span className="trust-bar-divider">·</span>

@@ -9,7 +9,7 @@ export const BUSINESS = {
   legalName:     'Menina Dourada Comércio de Moda Ltda',
   cnpj:          '55.850.673/0001-22',
   location:      'Rio de Janeiro – RJ',
-  email:         'comercialmeninadourada@gmail.com',
+  email:         'contato@meninadourada.shop',
   phone:         '(21) 97313-7347',
   whatsapp:      'https://wa.me/5521973137347',
   instagram:     'https://www.instagram.com/meninadouradaloja/',

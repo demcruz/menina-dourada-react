@@ -14,12 +14,15 @@ const LGPDModal = () => {
             // Mostra o modal após um pequeno delay para melhor UX
             setTimeout(() => {
                 setIsVisible(true);
+                // Diz ao ContactWidget que o banner está visível
+                document.documentElement.setAttribute('data-lgpd-visible', 'true');
             }, 1500);
         }
     }, []);
 
     const handleAccept = () => {
         setIsClosing(true);
+        document.documentElement.removeAttribute('data-lgpd-visible');
         
         // Aguarda a animação de saída antes de remover
         setTimeout(() => {

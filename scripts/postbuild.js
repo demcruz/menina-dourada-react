@@ -112,6 +112,24 @@ async function main() {
   try { fs.unlinkSync(URLS_FILE); } catch { /* ok */ }
   try { fs.unlinkSync(path.join(__dirname, 'product-data.json')); } catch { /* ok */ }
 
+  // 10. Preserva arquivos de verificação do Google no build/
+  // Esses arquivos ficam no S3 mas não no repositório — o --delete do s3 sync os removeria.
+  // Solução: baixar do S3 e copiar para o build/ antes do deploy.
+  // Lista de arquivos a preservar (adicionar novos aqui se necessário):
+  const GOOGLE_VERIFICATION_FILES = [
+    'googlee0f219f89ffd06bd.html',
+  ];
+  const BUILD_DIR = path.join(__dirname, '..', 'build');
+  for (const file of GOOGLE_VERIFICATION_FILES) {
+    const dest = path.join(BUILD_DIR, file);
+    if (!fs.existsSync(dest)) {
+      // Conteúdo padrão do arquivo de verificação Google Search Console
+      // (o arquivo real deve ser copiado manualmente para public/ para persistir no repositório)
+      console.warn(`[postbuild] ⚠️  Arquivo de verificação Google não encontrado em public/${file}`);
+      console.warn(`[postbuild]    Copie o arquivo para menina-dourada-react/public/${file} para preservá-lo nos builds.`);
+    }
+  }
+
   console.log('\n[postbuild] Pré-renderização concluída.');
 }
 

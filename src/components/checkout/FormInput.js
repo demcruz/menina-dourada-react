@@ -73,6 +73,9 @@ const FormInput = ({
         placeholder={placeholder}
         required={required}
         disabled={disabled}
+        /* CEP: teclado numérico no celular e autopreenchimento do navegador */
+        inputMode={mask === 'cep' ? 'numeric' : undefined}
+        autoComplete={mask === 'cep' ? 'postal-code' : undefined}
         className={`checkout-input ${showError ? 'checkout-input-error' : ''}`}
         aria-invalid={showError}
         aria-describedby={showError ? `${name}-error` : undefined}

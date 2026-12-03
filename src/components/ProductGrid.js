@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { getProducts as fetchProductsFromApi, setCachedAllProducts } from '../api/axiosInstance';
 import { getProductPath } from '../seo/productUrl';
-import { getProductImageSrc, getMediumSrc } from '../utils/productImage';
+import { getProductImageSrc, getMediumSrc, getThumbSrc } from '../utils/productImage';
 
 const PRODUCTS_PER_PAGE = 9;
 
@@ -16,6 +16,7 @@ const CATEGORY_CHIPS = [
   { value: 'maios',      emoji: '🩱', label: 'Maiôs' },
   { value: 'saidas',     emoji: '🏖️', label: 'Saídas' },
   { value: 'cangas',     emoji: '🧣', label: 'Cangas' },
+  { value: 'fitness',    emoji: '🏋️', label: 'Fitness' },
   { value: 'acessorios', emoji: '💎', label: 'Acessórios' },
 ];
 
@@ -117,11 +118,16 @@ function getPrecoPrincipal(produto) {
 
 // ProductCard memoizado — só re-renderiza se o produto mudar
 const ProductCard = memo(({ product, index }) => {
-  const preco = useMemo(() => {
+  const { preco, precoOriginal, temDesconto } = useMemo(() => {
     const variacao = product?.variacoes?.[0];
     const p = variacao?.precoVenda ?? variacao?.preco;
-    if (p == null) return null;
-    return typeof p === 'string' ? parseFloat(p) : p;
+    const orig = variacao?.precoOriginal ?? null;
+    const hasDiscount = Boolean(variacao?.temDesconto) && orig != null && parseFloat(orig) > parseFloat(p ?? 0);
+    return {
+      preco:         p != null ? (typeof p === 'string' ? parseFloat(p) : p) : null,
+      precoOriginal: hasDiscount ? (typeof orig === 'string' ? parseFloat(orig) : orig) : null,
+      temDesconto:   hasDiscount,
+    };
   }, [product]);
 
   const productPath = getProductPath(product);
@@ -132,6 +138,25 @@ const ProductCard = memo(({ product, index }) => {
   const img = product?.variacoes?.[0]?.imagens?.[0];
   const thumbSrc  = getProductImageSrc(product, 'thumb');
   const mediumSrc = img ? getMediumSrc(img) : thumbSrc;
+
+  // Cores disponíveis (uma amostra por cor única) — permite ao cliente ver de
+  // imediato, ainda na listagem, quais cores o produto possui. Cada cor gera N
+  // variações (uma por tamanho), então deduplicamos por nome de cor.
+  const coresDisponiveis = useMemo(() => {
+    const variacoes = Array.isArray(product?.variacoes) ? product.variacoes : [];
+    const seen = new Set();
+    const out = [];
+    for (const v of variacoes) {
+      if (!v || !v.cor) continue;
+      const key = String(v.cor).trim().toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const imagens = Array.isArray(v.imagens) ? v.imagens : [];
+      const principal = imagens.find((im) => im && im.isPrincipal) || imagens[0];
+      out.push({ cor: v.cor, src: getThumbSrc(principal) });
+    }
+    return out;
+  }, [product]);
 
   return (
     <Link
@@ -166,19 +191,58 @@ const ProductCard = memo(({ product, index }) => {
         <div className="product-info-text">
           <h3 className="product-name">{product?.nome}</h3>
           <p className="product-category">{product?.variacoes?.[0]?.cor || 'Cor única'}</p>
+          {coresDisponiveis.length >= 2 && (
+            <div
+              className="product-card-colors"
+              aria-label={`Cores disponíveis: ${coresDisponiveis.map((c) => c.cor).join(', ')}`}
+            >
+              {coresDisponiveis.slice(0, 6).map((c, i) => (
+                <span
+                  key={i}
+                  className="product-card-color-swatch"
+                  style={{ backgroundImage: `url('${c.src}')` }}
+                  title={c.cor}
+                />
+              ))}
+              {coresDisponiveis.length > 6 && (
+                <span className="product-card-color-more">+{coresDisponiveis.length - 6}</span>
+              )}
+            </div>
+          )}
         </div>
         {social && <p className="product-social-proof">{social}</p>}
         <div className="product-price-add">
           <div className="product-price-block">
+            {/* Linha 1: preço original riscado (ou espaço reservado para altura uniforme) */}
+            <div className="product-price-original-row">
+              {temDesconto && precoOriginal != null ? (
+                <span className="product-price-original">
+                  R$ {Number(precoOriginal).toFixed(2).replace('.', ',')}
+                </span>
+              ) : (
+                <span className="product-price-original-placeholder" aria-hidden="true" />
+              )}
+            </div>
+            {/* Linha 2: preço final + badge */}
             <div className="product-price-row">
               <span className="product-price-symbol">R$</span>
-              <span className="product-price-value">
+              <span className={`product-price-value${temDesconto ? ' product-price-discounted' : ''}`}>
                 {preco != null ? Number(preco).toFixed(2).replace('.', ',') : '—'}
               </span>
+              {temDesconto && precoOriginal != null && (
+                <span className="product-discount-badge">
+                  -{Math.round((1 - preco / precoOriginal) * 100)}%
+                </span>
+              )}
             </div>
           </div>
           <button className="add-to-cart-btn" onClick={(e) => e.stopPropagation()}>
-            Ver produto
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/>
+              <line x1="3" y1="6" x2="21" y2="6"/>
+              <path d="M16 10a4 4 0 0 1-8 0"/>
+            </svg>
+            Comprar agora
           </button>
         </div>
       </div>
@@ -199,17 +263,30 @@ function normalizeResponse(raw) {
 }
 
 const ProductGrid = ({ addToCart }) => {
+  const [searchParams] = useSearchParams();
+
   const [products, setProducts] = useState([]);
   const [allProducts, setAllProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
 
-  const [categoryFilter, setCategoryFilter] = useState('todos');
+  // Inicializa o filtro de categoria a partir do parâmetro ?categoria= da URL
+  const urlCategory = searchParams.get('categoria')?.toLowerCase() || 'todos';
+  const validCategory = CATEGORY_CHIPS.some(c => c.value === urlCategory) ? urlCategory : 'todos';
+
+  const [categoryFilter, setCategoryFilter] = useState(validCategory);
   const [colorFilter, setColorFilter] = useState('todas');
   const [sortOrder, setSortOrder] = useState('vendidos');
   const [sortOpen, setSortOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+
+  // Atualiza o filtro se o parâmetro da URL mudar (ex: navegação pelo Footer)
+  useEffect(() => {
+    const cat = searchParams.get('categoria')?.toLowerCase() || 'todos';
+    const valid = CATEGORY_CHIPS.some(c => c.value === cat) ? cat : 'todos';
+    setCategoryFilter(valid);
+  }, [searchParams]);
 
   const didFetchRef = useRef(false);
   const sectionRef = useRef(null);
@@ -284,18 +361,29 @@ const ProductGrid = ({ addToCart }) => {
   const getProductCategory = (product) => {
     const nome = product?.nome?.toLowerCase() || '';
     const categoria = product?.categoria?.toLowerCase() || '';
+
+    // O nome do produto é mais confiável que o campo categoria do backend.
+    // Verificamos pelo nome primeiro para evitar classificações erradas.
+    if (nome.includes('canga')) return 'cangas';
+    if (nome.includes('saída') || nome.includes('saida')) return 'saidas';
+    if (nome.includes('maiô') || nome.includes('maio')) return 'maios';
+    if (nome.includes('biquíni') || nome.includes('biquini')) return 'biquinis';
+    if (nome.includes('fitness') || nome.includes('legging')) return 'fitness';
+
+    // Acessórios só pelo nome se explicitamente mencionado
+    if (nome.includes('acessório') || nome.includes('acessorio')) return 'acessorios';
+
+    // Fallback: campo categoria do backend (menos confiável)
     if (categoria) {
       if (categoria.includes('biquini') || categoria.includes('biquíni')) return 'biquinis';
       if (categoria.includes('maio') || categoria.includes('maiô')) return 'maios';
       if (categoria.includes('saida') || categoria.includes('saída')) return 'saidas';
       if (categoria.includes('canga')) return 'cangas';
+      if (categoria.includes('fitness') || categoria.includes('esportiv')) return 'fitness';
+      // Acessórios pelo campo categoria só se o nome não indicou outra coisa
       if (categoria.includes('acessorio') || categoria.includes('acessório')) return 'acessorios';
     }
-    if (nome.includes('maiô') || nome.includes('maio')) return 'maios';
-    if (nome.includes('saída') || nome.includes('saida')) return 'saidas';
-    if (nome.includes('canga')) return 'cangas';
-    if (nome.includes('acessório') || nome.includes('acessorio')) return 'acessorios';
-    if (nome.includes('biquíni') || nome.includes('biquini')) return 'biquinis';
+
     return 'outros';
   };
 

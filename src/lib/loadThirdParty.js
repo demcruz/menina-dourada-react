@@ -56,6 +56,13 @@ function loadGA() {
     window.gtag = gtag;
     gtag('js', new Date());
     gtag('config', GA_ID, { send_page_view: true });
+
+    // Seta o User-ID anônimo assim que o GA4 estiver pronto.
+    // Deve ser chamado antes de qualquer evento para que todos
+    // os hits subsequentes já carreguem o user_id.
+    if (typeof window.__mdInitGaUserId === 'function') {
+      window.__mdInitGaUserId();
+    }
   }).catch(() => { /* GA bloqueado por adblocker — silencioso */ });
 }
 

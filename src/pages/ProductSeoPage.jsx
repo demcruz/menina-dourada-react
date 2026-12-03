@@ -9,6 +9,7 @@ import AdvancedSEO from "../seo/AdvancedSEO";
 import Breadcrumbs from "../components/seo/Breadcrumbs";
 import LoadingSpinner from "../components/LoadingSpinner";
 import ProductDetailSection from "../components/ProductDetailSection";
+import { trackEvent } from "../utils/analytics";
 
 /* ── FAQ questions (static) ── */
 const buildFaqSchema = (productName) => ({
@@ -44,7 +45,7 @@ const buildFaqSchema = (productName) => ({
       name: "O frete é grátis?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "Sim, oferecemos frete grátis para compras acima de R$ 250,00. Para valores menores, o frete é calculado automaticamente no checkout.",
+        text: "Sim, oferecemos frete grátis para todo o Brasil em compras a partir de R$ 250,00 em produtos, já com o desconto de cupons, na opção de entrega mais econômica. Para valores menores, o frete é calculado automaticamente no checkout.",
       },
     },
   ],
@@ -88,6 +89,22 @@ const ProductSeoPage = ({ addToCart }) => {
     () => findProductBySlug(products, slug),
     [products, slug]
   );
+
+  // GA4: view_item — dispara quando o produto é carregado
+  useEffect(() => {
+    if (!product) return;
+    const price = parseFloat(product.variacoes?.[0]?.precoVenda) || 0;
+    trackEvent('view_item', {
+      currency: 'BRL',
+      value: price,
+      items: [{
+        item_id: product.id,
+        item_name: product.nome,
+        item_category: product.categoria || '',
+        price,
+      }],
+    });
+  }, [product?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ALL hooks must be above any conditional return
   const relatedProducts = useMemo(() => {

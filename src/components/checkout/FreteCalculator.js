@@ -26,6 +26,7 @@ const FreteCalculator = ({
   prazoMax,
   status,
   errorMessage,
+  errorType,
   opcoesFrete = [],
   shipmentsInfo,
   onCepChange,
@@ -44,6 +45,14 @@ const FreteCalculator = ({
       setLocalCep(formatCep(cepDestino));
     }
   }, [cepDestino, ignoreSync]);
+
+  // Erro: volta a mostrar o campo com o CEP digitado para o cliente corrigir.
+  // Sucesso vindo de fora (carrinho abriu, CEP do endereço): mostra o modo compacto
+  // "Frete para: 00000-000 · Alterar" — exceto se o cliente estiver editando o CEP.
+  useEffect(() => {
+    if (status === 'error') setIsEditing(true);
+    else if (status === 'success' && !ignoreSync) setIsEditing(false);
+  }, [status, ignoreSync]);
 
   const handleCepInputChange = (e) => {
     const formatted = formatCep(e.target.value);
@@ -123,17 +132,24 @@ const FreteCalculator = ({
       {/* Campo de CEP - Modo Edição */}
       {isEditing && (
         <div className="frete-cep-section">
-          <label className="frete-cep-label">Calcular frete:</label>
+          <label className="frete-cep-label" htmlFor="frete-cep-input">Calcular frete:</label>
           <div className="frete-cep-row">
+            {/* Sem maxLength: colar "20.230-014" (10 caracteres) seria cortado pelo
+                navegador antes da máscara; o formatCep já limita a 8 dígitos. */}
             <input
+              id="frete-cep-input"
               type="text"
+              inputMode="numeric"
+              autoComplete="postal-code"
               value={localCep}
               onChange={handleCepInputChange}
               onKeyDown={handleCepKeyDown}
               placeholder="00000-000"
-              className="frete-cep-input"
-              maxLength={9}
+              className={`frete-cep-input ${status === 'error' && errorType === 'cep' ? 'frete-cep-input--invalid' : ''}`}
               autoFocus={status === 'success'}
+              aria-label="CEP para cálculo de frete"
+              aria-invalid={status === 'error' && errorType === 'cep'}
+              aria-describedby={status === 'error' ? 'frete-aviso' : undefined}
             />
             <button
               type="button"
@@ -150,7 +166,7 @@ const FreteCalculator = ({
       {/* CEP já calculado - Modo Visualização */}
       {!isEditing && status === 'success' && (
         <div className="frete-cep-section">
-          <label className="frete-cep-label">Frete para:</label>
+          <label className="frete-cep-label" id="frete-cep-display-label">Frete para:</label>
           <div className="frete-cep-display">
             <span className="frete-cep-value">{localCep}</span>
             <button
@@ -172,19 +188,19 @@ const FreteCalculator = ({
         </div>
       )}
 
-      {/* Erro */}
-      {status === 'error' && (
-        <div className="frete-resultado frete-error">
-          <span className="frete-error-icon">⚠</span>
-          <span className="frete-error-text">{errorMessage}</span>
-        </div>
-      )}
-
-      {/* Aviso de múltiplas origens */}
-      {status === 'success' && shipmentsInfo && (
-        <div className="frete-shipments-info">
-          <span className="frete-shipments-icon">📦</span>
-          <span>{shipmentsInfo}</span>
+      {/* Aviso amigável: pede para corrigir o CEP ou oferece nova tentativa */}
+      {status === 'error' && errorMessage && (
+        <div id="frete-aviso" className="frete-aviso" role="status" aria-live="polite">
+          <p className="frete-aviso-text">{errorMessage}</p>
+          {errorType === 'temporario' && cepCompleto && (
+            <button
+              type="button"
+              onClick={handleCalcularClick}
+              className="frete-aviso-retry"
+            >
+              Tentar novamente
+            </button>
+          )}
         </div>
       )}
 
@@ -227,18 +243,23 @@ const FreteCalculator = ({
                         )}
                         <span className="frete-opcao-name">{opcao.key}</span>
                       </div>
-                      <span className="frete-opcao-preco">R$ {formatCurrency(opcao.price)}</span>
+                      {opcao.freteGratis ? (
+                        <span className="frete-opcao-preco frete-opcao-preco--gratis">
+                          {opcao.originalPrice > 0 && (
+                            <s className="frete-opcao-preco-original">R$ {formatCurrency(opcao.originalPrice)}</s>
+                          )}
+                          Grátis
+                        </span>
+                      ) : (
+                        <span className="frete-opcao-preco">R$ {formatCurrency(opcao.price)}</span>
+                      )}
                     </div>
                     <span className="frete-opcao-prazo">{prazo}</span>
-                    
-                    {/* Tooltip para múltiplas origens */}
-                    {opcao.meta?.parts && (
-                      <span className="frete-opcao-parts">
-                        {Object.entries(opcao.meta.parts).map(([uf, info]) => (
-                          <span key={uf} className="frete-part">
-                            {uf}: R$ {formatCurrency(info.price)}
-                          </span>
-                        ))}
+
+                    {opcoesFrete.length > 1 && (opcao.isEconomica || opcao.isRapida) && (
+                      <span className="frete-opcao-tags">
+                        {opcao.isEconomica && <span className="frete-tag">Mais econômica</span>}
+                        {opcao.isRapida && <span className="frete-tag frete-tag--rapida">Mais rápida</span>}
                       </span>
                     )}
                   </div>

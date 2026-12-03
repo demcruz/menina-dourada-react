@@ -1,9 +1,78 @@
 import { useState, useCallback, useRef } from 'react';
+import { lerDestinoSalvo, salvarDestino } from '../utils/freteDestino';
 
 const FRETE_API_URL = 'https://api.meninadourada.shop/frete/calcular';
 
 // Tipos de serviço aceitos
 const SERVICOS_ACEITOS = ['PAC', 'SEDEX', 'Jadlog'];
+
+// Mensagens mostradas ao cliente. Nunca exibir a mensagem técnica da API.
+const MSG_CEP_INCOMPLETO = 'Digite os 8 números do CEP.';
+const MSG_CEP_NAO_ENCONTRADO = 'Não encontramos esse CEP. Confira os números e digite novamente.';
+const MSG_SEM_OPCOES = 'Não há entrega disponível para esse CEP. Confira os números ou tente outro CEP.';
+const MSG_INSTABILIDADE = 'Não conseguimos calcular o frete agora. Tente novamente em alguns segundos.';
+const MSG_CARRINHO_VAZIO = 'Seu carrinho está vazio.';
+
+// Pausa antes da nova tentativa automática quando o Melhor Envio oscila
+const RETRY_DELAY_MS = 1200;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Campos da cotação. Zerados sempre que o destino muda, para nunca cobrar o frete de outro CEP.
+const COTACAO_VAZIA = {
+  servicoSelecionado: null,
+  freteValor: null,
+  prazoLabel: '',
+  prazoMin: null,
+  prazoMax: null,
+  opcoesFrete: [],
+  shipmentsInfo: null,
+};
+
+/** Prazo máximo da opção (usado para achar a mais rápida). */
+const prazoMaximo = (op) => {
+  const n = Number(op?.delivery_range?.max ?? op?.delivery_time);
+  return Number.isFinite(n) && n > 0 ? n : Infinity;
+};
+
+/**
+ * Ordena do menor para o maior preço e marca a mais econômica e a mais rápida.
+ * Empates: na econômica vence o menor prazo; na rápida, o menor preço.
+ */
+const rankOpcoes = (opcoes) => {
+  const validas = opcoes.filter((op) => Number.isFinite(op.price) && op.price >= 0);
+  if (validas.length === 0) return [];
+
+  const ordenadas = [...validas].sort(
+    (a, b) => a.price - b.price || prazoMaximo(a) - prazoMaximo(b)
+  );
+  const economica = ordenadas[0];
+  const rapida = [...ordenadas].sort(
+    (a, b) => prazoMaximo(a) - prazoMaximo(b) || a.price - b.price
+  )[0];
+
+  return ordenadas.map((op) => ({
+    ...op,
+    isEconomica: op.key === economica.key,
+    isRapida: op.key === rapida.key && prazoMaximo(rapida) !== Infinity,
+  }));
+};
+
+/**
+ * Classifica o erro da API de frete.
+ * A Lambda devolve 400 quando o CEP é mal formado e 502 quando o Melhor Envio
+ * recusa a cotação (o status original vem em data.status e o motivo em data.details).
+ * @returns {'cep' | 'temporario'}
+ */
+const classifyFreteError = (httpStatus, data) => {
+  const upstreamStatus = Number(data?.status);
+  const upstreamErrors = data?.details?.errors || {};
+  const cepRecusado = Object.keys(upstreamErrors).some((k) => /postal_code|cep/i.test(k));
+
+  if (httpStatus === 502 && upstreamStatus === 422 && cepRecusado) return 'cep';
+  if (httpStatus === 400 && /cep/i.test(String(data?.message || ''))) return 'cep';
+  return 'temporario';
+};
 
 // ============================================
 // FUNÇÕES UTILITÁRIAS
@@ -47,6 +116,31 @@ const toNumber = (value) => {
   if (typeof value === 'number' && !isNaN(value)) return value;
   const parsed = parseFloat(value);
   return isNaN(parsed) ? 0 : parsed;
+};
+
+/**
+ * Variação do produto que o cliente colocou no carrinho (cor + tamanho).
+ * Sem correspondência exata: mesma cor; depois a primeira variação.
+ */
+const findCartVariation = (item) => {
+  const variacoes = Array.isArray(item?.variacoes) ? item.variacoes : [];
+  if (variacoes.length === 0) return item || {};
+
+  const cor = item.selectedColor || item.cor || null;
+  const tamanho = String(item.selectedSize || item.tamanho || '').toUpperCase();
+  const tamanhoConfere = (v) => {
+    if (!tamanho) return true;
+    const t = v?.tamanho;
+    if (Array.isArray(t)) return t.some((x) => String(x).toUpperCase() === tamanho);
+    return String(t || '').toUpperCase() === tamanho;
+  };
+  const corConfere = (v) => !cor || v?.cor === cor;
+
+  return (
+    variacoes.find((v) => corConfere(v) && tamanhoConfere(v)) ||
+    variacoes.find(corConfere) ||
+    variacoes[0]
+  );
 };
 
 /**
@@ -181,7 +275,7 @@ const normalizeFromCombined = (combined) => {
         company: key === 'Jadlog' ? 'Jadlog' : 'Correios',
         meta: {
           parts: data.parts,
-          origins: Object.keys(data.parts || {}),
+          origins: Array.isArray(data.parts) ? data.parts.map((p) => p.originUF) : [],
         },
       });
     }
@@ -204,16 +298,27 @@ const useFreteCalculator = () => {
     prazoMax: null,
     status: 'idle', // idle | loading | success | error
     errorMessage: '',
+    errorType: null, // 'cep' (cliente precisa corrigir) | 'temporario' (pode tentar de novo) | null
     opcoesFrete: [], // Array<ShippingOption>
     shipmentsInfo: null, // "2 pacotes (GO + RJ)" quando múltiplas origens
   });
 
   const abortControllerRef = useRef(null);
+  // CEP da cotação atual (em andamento ou concluída). '' quando não há cotação válida.
+  const cotacaoCepRef = useRef('');
+  // Serviço escolhido pelo cliente; reaplicado na próxima cotação se continuar disponível.
+  // Começa com a escolha feita no carrinho (se houver), para o checkout manter a mesma opção.
+  const escolhaClienteRef = useRef(undefined);
+  if (escolhaClienteRef.current === undefined) {
+    escolhaClienteRef.current = lerDestinoSalvo()?.servico || null;
+  }
 
   /**
-   * Seleciona um serviço de frete
+   * Seleciona um serviço de frete (ação do cliente)
    */
   const setServico = useCallback((servicoKey) => {
+    escolhaClienteRef.current = servicoKey;
+    salvarDestino({ servico: servicoKey });
     setFreteState(prev => {
       const opcao = prev.opcoesFrete.find(op => op.key === servicoKey);
       if (!opcao) return prev;
@@ -233,8 +338,31 @@ const useFreteCalculator = () => {
    * Atualiza CEP de destino
    */
   const setCepDestino = useCallback((cep) => {
-    const normalized = normalizeCep(cep);
-    setFreteState(prev => ({ ...prev, cepDestino: normalized || cep.replace(/\D/g, '') }));
+    const digits = String(cep || '').replace(/\D/g, '');
+    const destinoMudou = digits !== cotacaoCepRef.current;
+
+    if (destinoMudou) {
+      // Destino diferente do cotado: descarta a cotação e qualquer resposta atrasada
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      cotacaoCepRef.current = '';
+    }
+
+    setFreteState(prev => {
+      if (destinoMudou && prev.status !== 'idle') {
+        return {
+          ...prev,
+          ...COTACAO_VAZIA,
+          cepDestino: digits,
+          status: 'idle',
+          errorMessage: '',
+          errorType: null,
+        };
+      }
+      return { ...prev, cepDestino: digits };
+    });
   }, []);
 
   /**
@@ -246,7 +374,8 @@ const useFreteCalculator = () => {
     if (!cart || cart.length === 0) return [];
     
     return cart.map(item => {
-      const variacao = item.variacoes?.[0] || item;
+      // Peso e medidas da variação escolhida (cor/tamanho), não da primeira
+      const variacao = findCartVariation(item);
       const qty = parseInt(item.quantity) || 1;
       const peso = toNumber(variacao.peso || item.peso || 0.3);
       const dimensoes = variacao.dimensoes || item.dimensoes || { altura: 4, largura: 12, comprimento: 17 };
@@ -269,26 +398,31 @@ const useFreteCalculator = () => {
    * @param {Array} cart - Itens do carrinho
    */
   const calcularFrete = useCallback(async (cepDestino, cart) => {
+    // Aceita "20230014", "20230-014", "20.230-014" etc.: só os dígitos importam
     const cep = normalizeCep(cepDestino);
-    
-    if (!cep || cep.length !== 8) {
+
+    // Falha: zera o frete anterior para não cobrar o valor de outro CEP
+    const failWith = (errorType, errorMessage) => {
+      cotacaoCepRef.current = '';
       setFreteState(prev => ({
         ...prev,
+        ...COTACAO_VAZIA,
         status: 'error',
-        errorMessage: 'CEP inválido. Digite 8 dígitos.',
+        errorType,
+        errorMessage,
       }));
+    };
+
+    if (!cep) {
+      failWith('cep', MSG_CEP_INCOMPLETO);
       return;
     }
 
     // Constrói items do payload
     const items = buildItemsPayload(cart);
-    
+
     if (items.length === 0) {
-      setFreteState(prev => ({
-        ...prev,
-        status: 'error',
-        errorMessage: 'Carrinho vazio.',
-      }));
+      failWith(null, MSG_CARRINHO_VAZIO);
       return;
     }
 
@@ -296,18 +430,21 @@ const useFreteCalculator = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
-    abortControllerRef.current = new AbortController();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    cotacaoCepRef.current = cep;
 
     setFreteState(prev => ({
       ...prev,
       cepDestino: cep,
       status: 'loading',
       errorMessage: '',
+      errorType: null,
       opcoesFrete: [],
       shipmentsInfo: null,
     }));
 
-    try {
+    const requestFrete = async () => {
       const response = await fetch(FRETE_API_URL, {
         method: 'POST',
         headers: {
@@ -318,16 +455,54 @@ const useFreteCalculator = () => {
           cepDestino: cep,
           items,
         }),
-        signal: abortControllerRef.current.signal,
+        signal: controller.signal,
       });
+      const body = await response.json().catch(() => null);
+      if (response.ok) return { ok: true, data: body };
+      return {
+        ok: false,
+        type: classifyFreteError(response.status, body),
+        httpStatus: response.status,
+        data: body,
+      };
+    };
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || `Erro ${response.status}`);
+    try {
+      // Falha temporária (rede, Melhor Envio fora, 429): tenta mais uma vez
+      // em silêncio antes de mostrar qualquer aviso ao cliente
+      let result = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          result = await requestFrete();
+        } catch (err) {
+          if (err.name === 'AbortError') throw err;
+          result = { ok: false, type: 'temporario', networkError: String(err?.message || err) };
+        }
+        if (result.ok || result.type !== 'temporario' || attempt === 2) break;
+        await sleep(RETRY_DELAY_MS);
+        if (controller.signal.aborted) return;
       }
 
-      const data = await response.json();
-      
+      // Uma chamada mais nova já assumiu
+      if (controller.signal.aborted) return;
+
+      if (!result.ok) {
+        // Detalhe técnico só no console, para diagnóstico
+        console.error('Erro ao calcular frete:', {
+          httpStatus: result.httpStatus,
+          data: result.data,
+          networkError: result.networkError,
+        });
+        failWith(result.type, result.type === 'cep' ? MSG_CEP_NAO_ENCONTRADO : MSG_INSTABILIDADE);
+        return;
+      }
+
+      const data = result.data;
+      if (!data) {
+        failWith('temporario', MSG_INSTABILIDADE);
+        return;
+      }
+
       let opcoes = [];
       let shipmentsInfo = null;
 
@@ -342,32 +517,26 @@ const useFreteCalculator = () => {
         opcoes = normalizeFromShipments(data.shipments[0].services);
       }
 
+      opcoes = rankOpcoes(opcoes);
+
       if (opcoes.length === 0) {
-        setFreteState(prev => ({
-          ...prev,
-          status: 'error',
-          errorMessage: 'Nenhuma opção de frete disponível para este CEP.',
-          freteValor: null,
-          prazoLabel: '',
-          prazoMin: null,
-          prazoMax: null,
-          opcoesFrete: [],
-          shipmentsInfo: null,
-        }));
+        failWith('cep', MSG_SEM_OPCOES);
         return;
       }
 
-      // Seleciona PAC por padrão, ou o mais barato se PAC não existir
-      const pacOption = opcoes.find(op => op.key === 'PAC');
-      const defaultOption = pacOption || opcoes.reduce((min, op) => 
-        op.price < min.price ? op : min, opcoes[0]
-      );
+      // Mantém a escolha do cliente se ela ainda existir; senão, a mais econômica
+      const escolhaAnterior = opcoes.find(op => op.key === escolhaClienteRef.current);
+      const defaultOption = escolhaAnterior || opcoes.find(op => op.isEconomica) || opcoes[0];
+
+      // CEP válido e cotado: carrinho e checkout passam a usar o mesmo destino
+      salvarDestino({ cep });
 
       setFreteState(prev => ({
         ...prev,
         cepDestino: cep,
         status: 'success',
         errorMessage: '',
+        errorType: null,
         opcoesFrete: opcoes,
         servicoSelecionado: defaultOption.key,
         freteValor: defaultOption.price,
@@ -381,18 +550,7 @@ const useFreteCalculator = () => {
       if (error.name === 'AbortError') return;
 
       console.error('Erro ao calcular frete:', error);
-      
-      setFreteState(prev => ({
-        ...prev,
-        status: 'error',
-        errorMessage: error.message || 'Erro ao calcular frete. Tente novamente.',
-        freteValor: null,
-        prazoLabel: '',
-        prazoMin: null,
-        prazoMax: null,
-        opcoesFrete: [],
-        shipmentsInfo: null,
-      }));
+      failWith('temporario', MSG_INSTABILIDADE);
     }
   }, [buildItemsPayload]);
 
@@ -412,6 +570,7 @@ const useFreteCalculator = () => {
       prazoMax: null,
       status: 'idle',
       errorMessage: '',
+      errorType: null,
       opcoesFrete: [],
       shipmentsInfo: null,
     });

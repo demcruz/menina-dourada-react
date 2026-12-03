@@ -2,6 +2,33 @@ import React, { useState, useCallback, useImperativeHandle, forwardRef } from 'r
 
 const digitsOnly = (v = '') => (v ?? '').toString().replace(/\D/g, '');
 
+/**
+ * Calcula as opções de parcelamento disponíveis para um dado valor total.
+ * Regras:
+ *  - Mínimo por parcela: R$ 5,00
+ *  - Máximo de parcelas: 12x
+ *  - Primeira opção é sempre "1x (à vista)"
+ */
+export const buildInstallmentOptions = (totalAmount) => {
+  const total = Number(totalAmount) || 0;
+  const MIN_INSTALLMENT_VALUE = 5;
+  const MAX_INSTALLMENTS = 5;
+
+  const options = [];
+  for (let n = 1; n <= MAX_INSTALLMENTS; n++) {
+    const installmentValue = total / n;
+    if (installmentValue < MIN_INSTALLMENT_VALUE) break;
+    options.push({
+      count: n,
+      value: installmentValue,
+      label: n === 1
+        ? `1x de R$ ${installmentValue.toFixed(2).replace('.', ',')} (à vista)`
+        : `${n}x de R$ ${installmentValue.toFixed(2).replace('.', ',')} sem juros`,
+    });
+  }
+  return options;
+};
+
 const maskCardNumber = (value) => {
   return digitsOnly(value).slice(0, 16).replace(/(\d{4})(?=\d)/g, '$1 ');
 };
@@ -27,6 +54,7 @@ const INITIAL = {
   expYear: '',
   cvv: '',
   holderCpf: '',
+  installments: 1,
 };
 
 const validateCard = (data) => {
@@ -46,11 +74,13 @@ const validateCard = (data) => {
   return errs;
 };
 
-const CreditCardPaymentForm = forwardRef(({ loading }, ref) => {
+const CreditCardPaymentForm = forwardRef(({ loading, totalAmount = 0 }, ref) => {
   const [cardData, setCardData] = useState(INITIAL);
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
   const [expiryDisplay, setExpiryDisplay] = useState('');
+
+  const installmentOptions = buildInstallmentOptions(totalAmount);
 
   const handleChange = useCallback((field, value) => {
     setCardData((prev) => ({ ...prev, [field]: value }));
@@ -200,6 +230,28 @@ const CreditCardPaymentForm = forwardRef(({ loading }, ref) => {
           />
           {showErr('holderCpf') && <span className="checkout-error-text">{errors.holderCpf}</span>}
         </div>
+
+        {installmentOptions.length > 1 && (
+          <div className="checkout-form-field">
+            <label className="checkout-label" htmlFor="cc-installments">
+              Parcelas
+            </label>
+            <select
+              id="cc-installments"
+              className="checkout-input cc-installments-select"
+              value={cardData.installments}
+              onChange={(e) => handleChange('installments', Number(e.target.value))}
+              disabled={loading}
+            >
+              {installmentOptions.map((opt) => (
+                <option key={opt.count} value={opt.count}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <span className="cc-installments-hint">Parcelamento sem juros</span>
+          </div>
+        )}
       </div>
 
       <div className="cc-form-footer">

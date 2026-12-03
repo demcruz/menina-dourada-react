@@ -10,9 +10,12 @@
   <meta name="author" content="Menina Dourada" />
   <meta name="keywords" content="canga de praia, canga estampada, moda praia feminina, saída de praia, sarong beach, beachwear brazil">
 
-  <!-- Security Headers (fallback — CloudFront headers têm precedência) -->
+  <!-- Security Headers (fallback — CloudFront headers têm precedência)
+       IMPORTANTE: Se aparecer violação de CSP no console para img-src,
+       o header Content-Security-Policy do CloudFront está sobrescrevendo esta meta tag.
+       Adicione os domínios faltantes na política do CloudFront (ver prompt abaixo). -->
   <meta http-equiv="X-Content-Type-Options" content="nosniff" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; img-src 'self' https: data: blob:; font-src 'self' https: data:; connect-src 'self' https: wss:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; img-src 'self' https: data: blob:; font-src 'self' https: data:; connect-src 'self' https: wss:; frame-src 'self' https://apis.google.com;" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
 
   <!-- Favicons -->
@@ -103,7 +106,7 @@
     "image": "https://meninadourada.shop/android-chrome-512x512.png",
     "description": "Loja oficial da Menina Dourada Swim. Moda praia feminina: biquínis, maiôs, cangas e acessórios com entrega para todo o Brasil.",
     "telephone": "+55 21 97313-7347",
-    "email": "comercialmeninadourada@gmail.com",
+    "email": "contato@meninadourada.shop",
     "priceRange": "R$",
     "currenciesAccepted": "BRL",
     "areaServed": "BR",
@@ -123,7 +126,7 @@
     "contactPoint": {
       "@type": "ContactPoint",
       "telephone": "+55 21 97313-7347",
-      "email": "comercialmeninadourada@gmail.com",
+      "email": "contato@meninadourada.shop",
       "contactType": "customer service",
       "availableLanguage": "Portuguese",
       "areaServed": "BR"

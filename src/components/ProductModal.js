@@ -2,6 +2,100 @@ import React, { useState, useEffect, useMemo } from 'react';
 import './ProductModal.css';
 import { getMediumSrc, getThumbSrc } from '../utils/productImage';
 
+/**
+ * Deriva os tamanhos disponíveis (com estoque) de uma cor de um produto.
+ *
+ * Percorre as `variacoes` do produto, filtra as que pertencem à `cor` informada
+ * e cujo `estoque` é maior que zero, e coleta seus tamanhos.
+ *
+ * - `tamanho` é tratado defensivamente: pode ser um array (ex.: `["P"]`),
+ *   uma string legada (ex.: `"P"`) ou ausente.
+ * - Os tamanhos são normalizados para maiúsculas (consistente com `uniqueSizes`
+ *   e `findVariation`), deduplicados e retornados preservando a ordem de
+ *   primeira ocorrência entre as variações.
+ * - Quando `cor` é `null`/`undefined`/vazia, considera todas as variações.
+ *
+ * @param {object} product - Produto com `variacoes` (cada uma cor+tamanho, Opção A).
+ * @param {string} cor - Nome da cor a filtrar (comparação exata, como no restante do modal).
+ * @returns {string[]} Lista de tamanhos (maiúsculos, deduplicados, ordem preservada)
+ *   com `estoque > 0` para a cor. Retorna `[]` quando a cor está esgotada ou não existe.
+ */
+export const sizesInStock = (product, cor) => {
+    const variacoes = product?.variacoes;
+    if (!Array.isArray(variacoes)) return [];
+
+    const hasColorFilter = cor != null && cor !== '';
+    const result = [];
+    const seen = new Set();
+
+    for (const v of variacoes) {
+        if (!v) continue;
+
+        // Filtro por cor (comparação exata, coerente com uniqueColors/findVariation)
+        if (hasColorFilter && v.cor !== cor) continue;
+
+        // Apenas variações com estoque disponível
+        const estoque = Number(v.estoque);
+        if (!Number.isFinite(estoque) || estoque <= 0) continue;
+
+        // tamanho pode ser array, string legada ou ausente
+        const raw = v.tamanho;
+        const sizes = Array.isArray(raw) ? raw : (raw != null ? [raw] : []);
+
+        for (const s of sizes) {
+            if (typeof s !== 'string') continue;
+            const norm = s.trim().toUpperCase();
+            if (!norm) continue;
+            if (!seen.has(norm)) {
+                seen.add(norm);
+                result.push(norm);
+            }
+        }
+    }
+
+    return result;
+};
+
+/**
+ * Indica se uma cor está esgotada, isto é, se nenhuma de suas variações
+ * possui estoque maior que zero (conjunto de tamanhos disponíveis vazio).
+ *
+ * @param {object} product - Produto com `variacoes`.
+ * @param {string} cor - Nome da cor a verificar.
+ * @returns {boolean} `true` quando não há tamanhos com estoque para a cor.
+ */
+export const isColorSoldOut = (product, cor) => sizesInStock(product, cor).length === 0;
+
+/**
+ * Resolve o índice da Imagem_Principal em uma lista de imagens.
+ *
+ * Retorna o índice da imagem marcada com `isPrincipal: true`. Quando nenhuma
+ * está marcada, faz fallback para a primeira imagem por `order` (menor `order`),
+ * usando o índice do array como desempate quando `order` está ausente/ inválido.
+ *
+ * @param {Array} imagens - Lista de imagens da cor (cada uma com `isPrincipal`/`order`).
+ * @returns {number} Índice da imagem principal (0 quando a lista é vazia/inválida).
+ */
+export const getPrincipalImageIndex = (imagens) => {
+    if (!Array.isArray(imagens) || imagens.length === 0) return 0;
+
+    const principalIdx = imagens.findIndex((img) => img && img.isPrincipal);
+    if (principalIdx !== -1) return principalIdx;
+
+    // Fallback: primeira imagem por `order`
+    let bestIdx = 0;
+    let bestOrder = Infinity;
+    imagens.forEach((img, idx) => {
+        const ord = Number(img?.order);
+        const effOrder = Number.isFinite(ord) ? ord : idx;
+        if (effOrder < bestOrder) {
+            bestOrder = effOrder;
+            bestIdx = idx;
+        }
+    });
+    return bestIdx;
+};
+
 const ProductModal = ({ isOpen, onClose, product, addToCart }) => {
     const [quantity, setQuantity] = useState(1);
     const [selectedVariation, setSelectedVariation] = useState(null);
@@ -25,42 +119,28 @@ const ProductModal = ({ isOpen, onClose, product, addToCart }) => {
         return colors;
     }, [product?.variacoes]);
 
-    // Extrai tamanhos únicos das variações OU do campo tamanho (array)
-    const uniqueSizes = useMemo(() => {
+    // Tamanhos disponíveis (com estoque) para a cor selecionada.
+    // Recomputado via `sizesInStock` sempre que a cor muda (Req 7.3/7.5): quando a
+    // cor está esgotada, o conjunto é vazio e nenhum tamanho é exibido (Req 7.4).
+    const availableSizes = useMemo(() => {
         const sizeOrder = ['PP', 'P', 'M', 'G', 'GG', 'XG', 'XXG'];
-        
-        // Função para normalizar tamanho (uppercase)
-        const normalizeSizes = (sizes) => {
-            return sizes
-                .map(s => s.toUpperCase()) // Normaliza para maiúsculo
-                .sort((a, b) => {
-                    const indexA = sizeOrder.indexOf(a);
-                    const indexB = sizeOrder.indexOf(b);
-                    if (indexA === -1 && indexB === -1) return a.localeCompare(b);
-                    if (indexA === -1) return 1;
-                    if (indexB === -1) return -1;
-                    return indexA - indexB;
-                });
-        };
-        
-        // Novo formato: tamanho é um array dentro da variação
-        const variacaoTamanho = product?.variacoes?.[0]?.tamanho;
-        if (variacaoTamanho && Array.isArray(variacaoTamanho)) {
-            return normalizeSizes([...variacaoTamanho]);
-        }
-        
-        // Formato alternativo: tamanho direto no produto
-        if (product?.tamanho && Array.isArray(product.tamanho)) {
-            return normalizeSizes([...product.tamanho]);
-        }
-        
-        // Formato legado: extrai tamanhos únicos de múltiplas variações (string)
-        if (!product?.variacoes) return [];
-        const sizes = [...new Set(product.variacoes.map(v => v.tamanho).filter(t => t && typeof t === 'string'))];
-        if (sizes.length === 0) return [];
-        
-        return normalizeSizes(sizes);
-    }, [product?.variacoes, product?.tamanho]);
+        // sizesInStock já normaliza para maiúsculas e deduplica
+        const sizes = sizesInStock(product, selectedColor);
+        return [...sizes].sort((a, b) => {
+            const indexA = sizeOrder.indexOf(a);
+            const indexB = sizeOrder.indexOf(b);
+            if (indexA === -1 && indexB === -1) return a.localeCompare(b);
+            if (indexA === -1) return 1;
+            if (indexB === -1) return -1;
+            return indexA - indexB;
+        });
+    }, [product, selectedColor]);
+
+    // A cor selecionada está esgotada quando não há tamanhos com estoque (Req 7.4).
+    const selectedColorSoldOut = useMemo(
+        () => (selectedColor ? isColorSoldOut(product, selectedColor) : false),
+        [product, selectedColor]
+    );
 
     // Encontra variação baseada na cor e tamanho selecionados
     const findVariation = (color, size) => {
@@ -100,7 +180,8 @@ const ProductModal = ({ isOpen, onClose, product, addToCart }) => {
             setSelectedColor(initial?.cor || uniqueColors[0] || null);
             // Não pré-seleciona tamanho - usuário deve escolher
             setSelectedSize(null);
-            setSelectedImageIndex(0);
+            // Exibe a Imagem_Principal da cor inicial (Req 7.2)
+            setSelectedImageIndex(getPrincipalImageIndex(initial?.imagens));
             setIsZoomed(false);
             setIsTableExpanded(false);
             setIsLoading(false);
@@ -135,30 +216,55 @@ const ProductModal = ({ isOpen, onClose, product, addToCart }) => {
         };
     }, [isOpen, onClose]);
 
-    // Atualiza variação quando cor ou tamanho mudam
+    // Atualiza variação e imagem quando cor ou tamanho mudam.
+    // Ao trocar de cor, exibe a Imagem_Principal daquela cor (Req 7.2/7.5).
     useEffect(() => {
         if (selectedColor || selectedSize) {
             const variation = findVariation(selectedColor, selectedSize);
             if (variation) {
                 setSelectedVariation(variation);
-                setSelectedImageIndex(0);
+                setSelectedImageIndex(getPrincipalImageIndex(variation.imagens));
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedColor, selectedSize]);
+
+    // Seleciona/troca a cor: define a nova cor e limpa o tamanho selecionado
+    // quando ele deixa de ter estoque na nova cor (Req 7.5). A recomputação da
+    // imagem e da lista de tamanhos ocorre nos memos/efeitos dependentes.
+    const handleSelectColor = (color) => {
+        if (color === selectedColor) return;
+        const sizes = sizesInStock(product, color);
+        setSelectedColor(color);
+        setSelectedSize((prev) =>
+            prev && sizes.includes(prev.toUpperCase()) ? prev : null
+        );
+    };
 
     if (!isOpen || !product) return null;
 
     const currentVariation = selectedVariation || initialVariation;
     // Suporta tanto 'precoVenda' (novo formato) quanto 'preco' (legado)
     const preco = currentVariation?.precoVenda ?? currentVariation?.preco;
+    // Desconto: precoOriginal só é exibido se for maior que precoVenda
+    const precoOriginalRaw = currentVariation?.precoOriginal ?? null;
+    const temDesconto = Boolean(currentVariation?.temDesconto)
+      && precoOriginalRaw != null
+      && parseFloat(precoOriginalRaw) > parseFloat(preco ?? 0);
+    const precoOriginal = temDesconto ? parseFloat(precoOriginalRaw) : null;
     const imagem = getMediumSrc(currentVariation?.imagens?.[selectedImageIndex]);
     const altText = currentVariation?.imagens?.[selectedImageIndex]?.altText || product?.nome;
     const imagens = currentVariation?.imagens || [];
 
     const handleAddToCart = async () => {
+        // Cor esgotada: não há tamanho vendável para adicionar (Req 7.4)
+        if (selectedColorSoldOut) {
+            alert('Cor esgotada. Selecione outra cor.');
+            return;
+        }
+
         // Se tem tamanhos disponíveis e nenhum foi selecionado
-        if (uniqueSizes.length > 0 && !selectedSize) {
+        if (availableSizes.length > 0 && !selectedSize) {
             alert('Por favor, selecione um tamanho.');
             return;
         }
@@ -333,7 +439,17 @@ const ProductModal = ({ isOpen, onClose, product, addToCart }) => {
                         </h2>
                         
                         <div className="modal-product-price">
-                            {formatPrice(preco)}
+                            {temDesconto && precoOriginal != null ? (
+                              <>
+                                <span className="modal-price-original">{formatPrice(precoOriginal)}</span>
+                                <span className="modal-price-final">{formatPrice(preco)}</span>
+                                <span className="modal-price-badge">
+                                  -{Math.round((1 - parseFloat(preco) / precoOriginal) * 100)}%
+                                </span>
+                              </>
+                            ) : (
+                              formatPrice(preco)
+                            )}
                         </div>
 
                         {/* SELEÇÃO DE COR */}
@@ -341,30 +457,35 @@ const ProductModal = ({ isOpen, onClose, product, addToCart }) => {
                             <div className="modal-color-section">
                                 <span className="modal-section-label">
                                     Cor: <strong>{selectedColor?.toUpperCase() || '—'}</strong>
+                                    {selectedColorSoldOut && (
+                                        <span className="modal-color-soldout-tag"> · Esgotado</span>
+                                    )}
                                 </span>
-                                {uniqueColors.length > 1 ? (
-                                    <div className="modal-color-options">
-                                        {uniqueColors.map((color, index) => (
+                                <div className="modal-color-options">
+                                    {uniqueColors.map((color, index) => {
+                                        const soldOut = isColorSoldOut(product, color);
+                                        return (
                                             <button
                                                 key={index}
-                                                className={`modal-color-btn ${selectedColor === color ? 'selected' : ''}`}
-                                                onClick={() => setSelectedColor(color)}
-                                                aria-label={`Cor ${color}`}
+                                                className={`modal-color-btn ${selectedColor === color ? 'selected' : ''} ${soldOut ? 'sold-out' : ''}`}
+                                                onClick={() => handleSelectColor(color)}
+                                                aria-label={soldOut ? `Cor ${color} (esgotada)` : `Cor ${color}`}
+                                                aria-pressed={selectedColor === color}
                                             >
                                                 {color}
                                             </button>
-                                        ))}
-                                    </div>
-                                ) : null}
+                                        );
+                                    })}
+                                </div>
                             </div>
                         )}
 
                         {/* SELEÇÃO DE TAMANHO */}
-                        {uniqueSizes.length > 0 && (
+                        {availableSizes.length > 0 ? (
                             <div className="modal-size-section">
                                 <span className="modal-section-label">Selecione o tamanho</span>
                                 <div className="modal-size-tabs">
-                                    {uniqueSizes.map((size, index) => (
+                                    {availableSizes.map((size, index) => (
                                         <button
                                             key={index}
                                             className={`modal-size-tab ${selectedSize === size ? 'selected' : ''}`}
@@ -376,7 +497,11 @@ const ProductModal = ({ isOpen, onClose, product, addToCart }) => {
                                     ))}
                                 </div>
                             </div>
-                        )}
+                        ) : selectedColorSoldOut ? (
+                            <div className="modal-size-section">
+                                <span className="modal-sold-out-label">Esgotado nesta cor</span>
+                            </div>
+                        ) : null}
 
                         {/* QUANTIDADE */}
                         <div className="modal-quantity-section">
@@ -413,13 +538,15 @@ const ProductModal = ({ isOpen, onClose, product, addToCart }) => {
                             <button
                                 className="modal-add-to-cart-button"
                                 onClick={handleAddToCart}
-                                disabled={isLoading || (uniqueSizes.length > 0 && !selectedSize)}
+                                disabled={isLoading || selectedColorSoldOut || (availableSizes.length > 0 && !selectedSize)}
                             >
                                 {isLoading ? (
                                     <>
                                         <i className="fas fa-spinner fa-spin"></i>
                                         Adicionando...
                                     </>
+                                ) : selectedColorSoldOut ? (
+                                    'ESGOTADO'
                                 ) : (
                                     'ADICIONAR AO CARRINHO'
                                 )}

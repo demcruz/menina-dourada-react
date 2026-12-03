@@ -2,7 +2,12 @@ import React, { useEffect, useState, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { trackPageView } from './utils/analytics';
+import { trackEvent } from './utils/analytics';
+import { initGaUserId, setGaLeadId } from './utils/analytics';
+// ── Meta Pixel ──────────────────────────────────────────────────────────────
+import { initMetaPixel } from './utils/metaPixel';
 import { websiteSchema, organizationSchema, clothingStoreSchema, breadcrumbSchema } from './seo/schema';
+import { loadCart, saveCart, clearCart } from './utils/cartStorage';
 
 // Componentes globais — carregados imediatamente (presentes em todas as páginas)
 import Navbar from './components/Navbar';
@@ -16,7 +21,6 @@ import AdvancedSEO from './seo/AdvancedSEO';
 const CartSidebar  = lazy(() => import('./components/CartSidebar'));
 const LGPDModal    = lazy(() => import('./components/LGPDModal'));
 const ContactWidget = lazy(() => import('./components/ContactWidget'));
-
 // Lazy-loaded — cada rota vira um chunk separado no bundle
 const HeroSection          = lazy(() => import('./components/HeroSection'));
 const ProductGrid          = lazy(() => import('./components/ProductGrid'));
@@ -58,8 +62,37 @@ const PageTracker = () => {
 };
 
 function App() {
-  const [cart, setCart] = useState([]);
+  // Inicialização preguiçosa: recupera o carrinho salvo (localStorage) no primeiro
+  // render, para não perder itens ao recarregar a página ou voltar depois.
+  // Seguro para react-snap: loadCart() só toca no localStorage quando ele existe.
+  const [cart, setCart] = useState(loadCart);
   const [isCartOpen, setIsCartOpen] = useState(false);
+
+  // Persiste o carrinho sempre que mudar. Salvar [] remove a chave do storage.
+  useEffect(() => {
+    saveCart(cart);
+  }, [cart]);
+
+  // GA4 User-ID: registra o callback antes do GA carregar.
+  // O loadThirdParty.js chama window.__mdInitGaUserId() assim que
+  // o gtag estiver disponível, garantindo que user_id é setado
+  // ANTES de qualquer evento disparar.
+  useEffect(() => {
+    window.__mdInitGaUserId = initGaUserId;
+    window.__mdSetGaLeadId  = setGaLeadId;
+    // Se o GA já carregou (ex: hot reload), inicializa imediatamente
+    if (window.gtag) initGaUserId();
+    return () => {
+      delete window.__mdInitGaUserId;
+      delete window.__mdSetGaLeadId;
+    };
+  }, []);
+
+  // ── Meta Pixel: inicializa uma vez no mount ──────────────────────────────
+  // Seguro para react-snap (SSR): initMetaPixel verifica typeof window
+  useEffect(() => {
+    initMetaPixel();
+  }, []);
 
   const toggleCart = () => setIsCartOpen(!isCartOpen);
 
@@ -89,6 +122,22 @@ function App() {
         ufCadastro: productToAdd.ufCadastro,
       }];
     });
+
+    // GA4: add_to_cart
+    const price = parseFloat(productToAdd.price) || parseFloat(productToAdd.variacoes?.[0]?.precoVenda) || 0;
+    trackEvent('add_to_cart', {
+      currency: 'BRL',
+      value: price * quantity,
+      items: [{
+        item_id: productToAdd.id,
+        item_name: productToAdd.nome || productToAdd.name,
+        item_category: productToAdd.categoria || '',
+        item_variant: [selectedSize, selectedColor].filter(Boolean).join(' / ') || undefined,
+        price,
+        quantity,
+      }],
+    });
+
     setIsCartOpen(true);
   };
 
@@ -105,7 +154,10 @@ function App() {
     });
   };
 
-  const emptyCart = () => setCart([]);
+  const emptyCart = () => {
+    setCart([]);
+    clearCart();
+  };
 
   const currentCartSubtotal = cart.reduce(
     (total, item) => total + (item.price * item.quantity), 0

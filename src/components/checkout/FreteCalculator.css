@@ -25,7 +25,8 @@
   padding: 0.625rem 0.75rem;
   border: 1px solid #d1d5db;
   border-radius: 8px;
-  font-size: 0.95rem;
+  /* 16px: abaixo disso o iPhone dá zoom na página ao tocar no campo */
+  font-size: 16px;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
@@ -206,6 +207,43 @@
   color: #6b7280;
 }
 
+.frete-opcao-preco--gratis {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  color: #15803d;
+}
+
+.frete-opcao-preco-original {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #9ca3af;
+}
+
+.frete-opcao-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.125rem;
+}
+
+.frete-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #7a5a35;
+  background: #fbf1e4;
+  border: 1px solid #f1e0c8;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 999px;
+}
+
+.frete-tag--rapida {
+  color: #35607a;
+  background: #eaf3f8;
+  border-color: #cfe3ee;
+}
+
 .frete-opcao-parts {
   display: flex;
   flex-wrap: wrap;
@@ -254,21 +292,50 @@
   font-size: 0.85rem;
 }
 
-.frete-error {
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+/* Aviso de frete: tom neutro/dourado da marca em vez de alerta vermelho */
+.frete-aviso {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  margin-top: -0.25rem;
+  margin-bottom: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  background: #fffaf3;
+  border: 1px solid #f1e0c8;
+  border-radius: 8px;
 }
 
-.frete-error-icon {
-  font-size: 1rem;
-}
-
-.frete-error-text {
-  color: #dc2626;
+.frete-aviso-text {
+  flex: 1 1 12rem;
+  margin: 0;
+  color: #7a5a35;
   font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.frete-aviso-retry {
+  padding: 0.375rem 0.75rem;
+  background: transparent;
+  color: #b07d4f;
+  border: 1px solid #d4a574;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.frete-aviso-retry:hover {
+  background: #d4a574;
+  color: #fff;
+}
+
+.frete-cep-input--invalid {
+  border-color: #e0b98c;
+  background: #fffdf9;
 }
 
 .frete-success {

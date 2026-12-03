@@ -15,6 +15,8 @@ const formatCurrency = (value) =>
 const OrderSummary = ({
   cart,
   subtotal,
+  couponDiscount = 0,
+  appliedCoupon = null,
   onUpdateQuantity,
   isAccordion = false,
   defaultOpen,
@@ -38,11 +40,11 @@ const OrderSummary = ({
   // Usa o novo sistema de frete se disponível, senão usa o legado
   const usaNovoFrete = !!freteState;
   
-  // Calcula total com frete
+  // Calcula total com frete e desconto
   const freteValor = usaNovoFrete 
     ? (freteState?.status === 'success' ? freteState.freteValor : 0)
     : (selectedShipping?.price || 0);
-  const total = subtotal + freteValor;
+  const total = subtotal + freteValor - couponDiscount;
 
   const renderItems = () => (
     <div className="checkout-summary-items">
@@ -137,6 +139,7 @@ const OrderSummary = ({
             prazoMax={freteState.prazoMax}
             status={freteState.status}
             errorMessage={freteState.errorMessage}
+            errorType={freteState.errorType}
             opcoesFrete={freteState.opcoesFrete || []}
             shipmentsInfo={freteState.shipmentsInfo}
             onCepChange={onCepChange}
@@ -201,6 +204,20 @@ const OrderSummary = ({
         <div className="checkout-summary-row checkout-summary-frete">
           <span>Frete ({usaNovoFrete ? freteState?.servicoSelecionado : selectedShipping?.name})</span>
           <span>R$ {formatCurrency(freteValor)}</span>
+        </div>
+      )}
+      {usaNovoFrete && freteState?.status === 'success' && freteState?.servicoSelecionado && freteValor === 0 && (
+        <div className="checkout-summary-row checkout-summary-frete">
+          <span>Frete ({freteState.servicoSelecionado})</span>
+          <span className="checkout-free-shipping">Grátis</span>
+        </div>
+      )}
+
+      {/* Linha de desconto do cupom */}
+      {couponDiscount > 0 && (
+        <div className="checkout-summary-row checkout-summary-discount">
+          <span>Desconto{appliedCoupon ? ` (${appliedCoupon})` : ''}</span>
+          <span className="checkout-summary-discount-value">− R$ {formatCurrency(couponDiscount)}</span>
         </div>
       )}
 

@@ -85,7 +85,7 @@ const Footer = () => {
               <div className="whatsapp-details">
                 <strong className="whatsapp-number">(21) 97313-7347</strong>
                 <span className="whatsapp-hours">Segunda a Sexta: 9h às 18h</span>
-                <span className="whatsapp-response">Resposta em até 2h</span>
+                <span className="whatsapp-response">WhatsApp: resposta em até 2h · E-mail: até 1 dia útil</span>
               </div>
             </div>
             <a
@@ -143,7 +143,7 @@ const Footer = () => {
             <h4>Loja</h4>
             <Link to="/produtos">Todos os Produtos</Link>
             <Link to="/produtos?categoria=biquinis">Biquínis</Link>
-            <Link to="/produtos?categoria=maiôs">Maiôs</Link>
+            <Link to="/produtos?categoria=maios">Maiôs</Link>
             <Link to="/produtos?categoria=acessorios">Acessórios</Link>
           </div>
           <div className="links-group">

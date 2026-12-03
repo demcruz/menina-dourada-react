@@ -1,5 +1,64 @@
 const GA_ID = 'G-KKHZWCHSSN';
 
+// ─── Anonymous User-ID ────────────────────────────────────────────────────────
+// Gera um ID anônimo persistente para conectar sessões do mesmo visitante.
+// Não é PII — é um UUID aleatório gerado localmente.
+// Segue as regras do GA4: < 256 chars, não é email/nome/CPF.
+const ANON_ID_KEY = 'md_ga_uid';
+
+function getOrCreateAnonId() {
+  try {
+    let id = localStorage.getItem(ANON_ID_KEY);
+    if (!id) {
+      // Gera UUID v4 simples sem dependência externa
+      id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+      });
+      localStorage.setItem(ANON_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return null; // localStorage bloqueado (modo privado restrito)
+  }
+}
+
+/**
+ * Seta o user_id no GA4.
+ * Deve ser chamado ANTES de qualquer evento.
+ * Regras GA4: não pode ser PII, < 256 chars, null para deslogar.
+ */
+export const setGaUserId = (userId) => {
+  if (!window.gtag) return;
+  // null limpa o user_id (logout) — não usar "" nem "null" string
+  window.gtag('set', { user_id: userId ?? null });
+};
+
+/**
+ * Inicializa o User-ID anônimo assim que o GA4 estiver disponível.
+ * Chamado uma vez no App.js após o gtag carregar.
+ */
+export const initGaUserId = () => {
+  const id = getOrCreateAnonId();
+  if (id) setGaUserId(id);
+};
+
+/**
+ * Atualiza o user_id quando o lead é capturado (popup de cupom).
+ * Usa o couponCode como identificador — não é PII.
+ * Conecta a sessão anônima ao lead no GA4.
+ */
+export const setGaLeadId = (couponCode) => {
+  if (!couponCode) return;
+  // Prefixo "lead_" + código do cupom — não é PII, < 256 chars
+  setGaUserId(`lead_${couponCode}`);
+  try {
+    localStorage.setItem(ANON_ID_KEY, `lead_${couponCode}`);
+  } catch {}
+};
+
+// ─── UTM helpers ─────────────────────────────────────────────────────────────
+
 /**
  * Extrai parâmetros UTM da URL atual.
  * Retorna objeto com os valores encontrados (omite os ausentes).

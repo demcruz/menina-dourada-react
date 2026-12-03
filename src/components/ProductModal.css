@@ -108,11 +108,11 @@ body.modal-open {
 .modal-main-image-container {
     position: relative;
     width: 100%;
-    aspect-ratio: 1;
+    aspect-ratio: 3 / 4;
     overflow: hidden;
     cursor: zoom-in;
     border-radius: 12px;
-    background: #f8f8f8;
+    background: #FAFAFA;
 }
 
 .modal-main-image-container img {
@@ -120,7 +120,7 @@ body.modal-open {
     inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     transition: transform 300ms ease;
 }
 
@@ -174,7 +174,8 @@ body.modal-open {
 .modal-thumbnail-item img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
+    background: #FAFAFA;
 }
 
 /* Descrição Desktop - na esquerda abaixo da imagem */
@@ -239,6 +240,35 @@ body.modal-open {
     color: #b8860b;
     font-family: 'Playfair Display', Georgia, serif;
     margin: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.modal-price-original {
+    font-size: 1rem;
+    color: #9ca3af;
+    text-decoration: line-through;
+    font-weight: 400;
+}
+
+.modal-price-final {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #b91c1c;
+    font-family: 'Playfair Display', Georgia, serif;
+}
+
+.modal-price-badge {
+    display: inline-block;
+    background: #b91c1c;
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 4px;
+    letter-spacing: 0.3px;
 }
 
 .modal-section-label {
@@ -287,6 +317,36 @@ body.modal-open {
 .modal-color-btn.selected {
     border-color: var(--primary-gold, #d4a853);
     background-color: rgba(212, 168, 83, 0.08);
+}
+
+/* Cor esgotada: sinalização visual (Req 7.4) */
+.modal-color-btn.sold-out {
+    color: #999;
+    border-style: dashed;
+    border-color: #d0d0d0;
+    text-decoration: line-through;
+    opacity: 0.7;
+}
+
+.modal-color-btn.sold-out.selected {
+    border-color: #bbb;
+    background-color: #f5f5f5;
+}
+
+.modal-color-soldout-tag {
+    color: #c0392b;
+    font-weight: 600;
+}
+
+/* Rótulo de esgotado exibido no lugar dos tamanhos (Req 7.4) */
+.modal-sold-out-label {
+    display: inline-block;
+    margin-top: 0.5rem;
+    color: #c0392b;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
 }
 
 /* ========================================

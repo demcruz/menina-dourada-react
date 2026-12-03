@@ -3,7 +3,7 @@ import axios from "axios";
 
 /** ===== Base URL ===== */
 export const API_BASE_URL =
-  (process.env.REACT_APP_API_BASE_URL || process.env.REACT_APP_API_BASE || "").trim() ||
+  (process.env.REACT_APP_API_BASE_URL || process.env.REACT_APP_API_BASE || "").trim().replace(/\/$/, '') ||
   "https://api.meninadourada.shop";
 
 /** ===== Axios Client ===== */

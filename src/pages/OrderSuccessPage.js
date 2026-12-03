@@ -45,8 +45,10 @@ const OrderSuccessPage = () => {
     deliveryInfo = {},
     items = [],
     confirmedAt,
+    paymentMethod,
   } = state || {};
 
+  const isCreditCard = paymentMethod === 'CREDIT_CARD';
   const hasData = Boolean(paymentId);
   const totalQuantity = items.reduce((sum, item) => sum + (item.quantity || 0), 0);
 
@@ -102,7 +104,7 @@ const OrderSuccessPage = () => {
           <FaClipboardList size={56} color="#bfa14a" />
           <h1>Nenhum pedido encontrado</h1>
           <p>
-            Esta pagina aparece logo apos confirmarmos o pagamento PIX. Finalize um novo pedido para
+            Esta página aparece logo após confirmarmos o pagamento. Finalize um novo pedido para
             visualizar o resumo completo novamente.
           </p>
           <div className="success-actions">
@@ -140,8 +142,9 @@ const OrderSuccessPage = () => {
             Obrigado, {deliveryInfo.fullName ? deliveryInfo.fullName.split(' ')[0] : 'cliente'}!
           </h1>
           <p>
-            Recebemos o seu pagamento PIX e ja estamos preparando o envio. Assim que o pacote sair do
-            estoque, voce recebera um e-mail com o codigo de rastreio.
+            {isCreditCard
+              ? 'Recebemos o seu pagamento via cartão de crédito e já estamos preparando o envio. Assim que o pacote sair do estoque, você receberá um e-mail com o código de rastreio.'
+              : 'Recebemos o seu pagamento PIX e já estamos preparando o envio. Assim que o pacote sair do estoque, você receberá um e-mail com o código de rastreio.'}
           </p>
           <div className="hero-meta">
             <div>
@@ -161,10 +164,6 @@ const OrderSuccessPage = () => {
             <Link to="/produtos" className="action-button shopping">
               <FaShoppingBag />
               <span>Continuar comprando</span>
-            </Link>
-            <Link to="/meus-pedidos" className="action-button orders">
-              <FaClipboardList />
-              <span>Meus pedidos</span>
             </Link>
           </div>
         </section>
@@ -204,8 +203,8 @@ const OrderSuccessPage = () => {
             <strong>{formatDate(confirmedAt)}</strong>
           </div>
           <div className="info-row">
-            <span>Vencimento PIX</span>
-            <strong>{dueDate || 'Pago imediatamente'}</strong>
+            <span>{isCreditCard ? 'Forma de pagamento' : 'Vencimento PIX'}</span>
+            <strong>{isCreditCard ? 'Cartão de crédito' : (dueDate || 'Pago imediatamente')}</strong>
           </div>
         </section>
 

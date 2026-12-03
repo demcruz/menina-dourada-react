@@ -2,8 +2,62 @@ import React, { useState, useEffect, useMemo, memo } from 'react';
 import './ProductDetailSection.css';
 import { getMediumSrc, getThumbSrc } from '../utils/productImage';
 import { trackEvent } from '../utils/analytics';
+// ── Meta Pixel ──────────────────────────────────────────────────────────────
+import { pixelViewContent, pixelAddToCart, generateEventId } from '../utils/metaPixel';
 import Toast from './Toast';
 import { useToast } from '../hooks/useToast';
+
+// Medidas padrão por tamanho (cm) — fora do componente para não recriar a cada render
+const SIZE_MEASUREMENTS = {
+  PP:  { busto: '78–82', cintura: '60–64', quadril: '86–90' },
+  P:   { busto: '82–86', cintura: '64–68', quadril: '90–94' },
+  M:   { busto: '86–90', cintura: '68–72', quadril: '94–98' },
+  G:   { busto: '90–94', cintura: '72–76', quadril: '98–102' },
+  GG:  { busto: '94–98', cintura: '76–80', quadril: '102–106' },
+  XG:  { busto: '98–102', cintura: '80–84', quadril: '106–110' },
+  XXG: { busto: '102–106', cintura: '84–88', quadril: '110–114' },
+};
+
+// Renderiza tabela de medidas; tamanhos esgotados ficam atenuados
+const MeasurementsTable = ({ allSizes, availableSizes }) => {
+  const sizes = allSizes.length > 0 ? allSizes : Object.keys(SIZE_MEASUREMENTS);
+  const hasOutOfStock = sizes.some(s => !availableSizes.includes(s));
+  return (
+    <>
+      <table className="pdp-table">
+        <thead>
+          <tr><th>TAM.</th><th>BUSTO</th><th>CINTURA</th><th>QUADRIL</th></tr>
+        </thead>
+        <tbody>
+          {sizes.map((size) => {
+            const m = SIZE_MEASUREMENTS[size];
+            const inStock = availableSizes.includes(size);
+            return (
+              <tr key={size} style={!inStock ? { opacity: 0.4 } : undefined}>
+                <td>
+                  {size}
+                  {!inStock && (
+                    <span style={{ fontSize: '0.65rem', marginLeft: '0.3rem', color: '#999' }}>
+                      (esgotado)
+                    </span>
+                  )}
+                </td>
+                <td>{m ? m.busto : '—'}</td>
+                <td>{m ? m.cintura : '—'}</td>
+                <td>{m ? m.quadril : '—'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {hasOutOfStock && (
+        <p style={{ fontSize: '0.75rem', color: '#999', marginTop: '0.4rem' }}>
+          * Tamanhos esgotados exibidos para referência de medidas.
+        </p>
+      )}
+    </>
+  );
+};
 
 const ProductDetailSection = ({ product, addToCart }) => {
   const [quantity, setQuantity] = useState(1);
@@ -29,29 +83,69 @@ const ProductDetailSection = ({ product, addToCart }) => {
     return [...new Set(product.variacoes.map(v => v.cor).filter(Boolean))];
   }, [product?.variacoes]);
 
-  const uniqueSizes = useMemo(() => {
+  // Tamanhos disponíveis (com estoque > 0) da COR selecionada.
+  // No modelo Opção A cada variação é uma combinação cor+tamanho, então os
+  // tamanhos precisam ser derivados de TODAS as variações da cor — não apenas
+  // da primeira. Recomputa ao trocar de cor e oculta tamanhos esgotados.
+  const availableSizes = useMemo(() => {
     const sizeOrder = ['PP', 'P', 'M', 'G', 'GG', 'XG', 'XXG'];
-    const normalizeSizes = (sizes) =>
-      sizes.map(s => s.toUpperCase()).sort((a, b) => {
-        const iA = sizeOrder.indexOf(a);
-        const iB = sizeOrder.indexOf(b);
-        if (iA === -1 && iB === -1) return a.localeCompare(b);
-        if (iA === -1) return 1;
-        if (iB === -1) return -1;
-        return iA - iB;
-      });
+    const variacoes = Array.isArray(product?.variacoes) ? product.variacoes : [];
+    const hasColor = selectedColor != null && selectedColor !== '';
+    const seen = new Set();
+    const result = [];
 
-    const variacaoTamanho = product?.variacoes?.[0]?.tamanho;
-    if (variacaoTamanho && Array.isArray(variacaoTamanho)) {
-      return normalizeSizes([...variacaoTamanho]);
+    for (const v of variacoes) {
+      if (!v) continue;
+      if (hasColor && v.cor !== selectedColor) continue;
+      const est = Number(v.estoque);
+      if (!Number.isFinite(est) || est <= 0) continue; // só tamanhos com estoque
+      const raw = v.tamanho;
+      const sizes = Array.isArray(raw) ? raw : (raw != null ? [raw] : []);
+      for (const s of sizes) {
+        if (typeof s !== 'string') continue;
+        const norm = s.trim().toUpperCase();
+        if (norm && !seen.has(norm)) {
+          seen.add(norm);
+          result.push(norm);
+        }
+      }
     }
-    if (product?.tamanho && Array.isArray(product.tamanho)) {
-      return normalizeSizes([...product.tamanho]);
+
+    return result.sort((a, b) => {
+      const iA = sizeOrder.indexOf(a);
+      const iB = sizeOrder.indexOf(b);
+      if (iA === -1 && iB === -1) return a.localeCompare(b);
+      if (iA === -1) return 1;
+      if (iB === -1) return -1;
+      return iA - iB;
+    });
+  }, [product?.variacoes, selectedColor]);
+
+  // Todos os tamanhos do produto (independente de estoque), para a tabela de medidas
+  const allSizes = useMemo(() => {
+    const sizeOrder = ['PP', 'P', 'M', 'G', 'GG', 'XG', 'XXG'];
+    const variacoes = Array.isArray(product?.variacoes) ? product.variacoes : [];
+    const hasColor = selectedColor != null && selectedColor !== '';
+    const seen = new Set();
+    const result = [];
+    for (const v of variacoes) {
+      if (!v) continue;
+      if (hasColor && v.cor !== selectedColor) continue;
+      const raw = v.tamanho;
+      const sizes = Array.isArray(raw) ? raw : (raw != null ? [raw] : []);
+      for (const s of sizes) {
+        if (typeof s !== 'string') continue;
+        const norm = s.trim().toUpperCase();
+        if (norm && !seen.has(norm)) { seen.add(norm); result.push(norm); }
+      }
     }
-    if (!product?.variacoes) return [];
-    const sizes = [...new Set(product.variacoes.map(v => v.tamanho).filter(t => t && typeof t === 'string'))];
-    return sizes.length === 0 ? [] : normalizeSizes(sizes);
-  }, [product?.variacoes, product?.tamanho]);
+    return result.sort((a, b) => {
+      const iA = sizeOrder.indexOf(a); const iB = sizeOrder.indexOf(b);
+      if (iA === -1 && iB === -1) return a.localeCompare(b);
+      if (iA === -1) return 1; if (iB === -1) return -1;
+      return iA - iB;
+    });
+  }, [product?.variacoes, selectedColor]);
 
   const findVariation = (color, size) => {
     if (!product?.variacoes) return null;
@@ -87,14 +181,24 @@ const ProductDetailSection = ({ product, addToCart }) => {
 
       // GA4: view_item
       const price = initial?.precoVenda ?? initial?.preco;
+      const priceNum = typeof price === 'number' ? price : parseFloat(price) || 0;
       trackEvent('view_item', {
         currency: 'BRL',
-        value: typeof price === 'number' ? price : parseFloat(price) || 0,
+        value: priceNum,
         items: [{
           item_id: product._id?.timestamp || product.id || '',
           item_name: product.nome || '',
-          price: typeof price === 'number' ? price : parseFloat(price) || 0,
+          price: priceNum,
         }],
+      });
+
+      // ── Meta Pixel: ViewContent ──────────────────────────────────────────
+      // Sem CAPI par para ViewContent — event_id não é necessário aqui
+      pixelViewContent({
+        content_ids:  [product._id?.timestamp || product.id || ''],
+        content_name: product.nome || '',
+        value:        priceNum,
+        currency:     'BRL',
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -111,17 +215,35 @@ const ProductDetailSection = ({ product, addToCart }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedColor, selectedSize]);
 
+  // Avisa o ContactWidget que a barra fixa "Comprar agora" está na tela,
+  // para o botão do WhatsApp subir e não cobrir o CTA no mobile
+  // (mesmo padrão do data-lgpd-visible usado pelo LGPDModal).
+  const hasProduct = Boolean(product);
+  useEffect(() => {
+    if (!hasProduct) return undefined;
+    const root = document.documentElement;
+    root.setAttribute('data-sticky-cta', 'true');
+    return () => root.removeAttribute('data-sticky-cta');
+  }, [hasProduct]);
+
   if (!product) return null;
 
   const currentVariation = selectedVariation || initialVariation;
   const preco = currentVariation?.precoVenda ?? currentVariation?.preco;
+  // Desconto — mesma lógica dos cards de produto
+  const precoOriginalRaw = currentVariation?.precoOriginal ?? null;
+  const temDesconto = Boolean(currentVariation?.temDesconto)
+    && precoOriginalRaw != null
+    && parseFloat(precoOriginalRaw) > parseFloat(preco ?? 0);
+  const precoOriginal = temDesconto ? parseFloat(precoOriginalRaw) : null;
+  const precoNum = preco != null ? (typeof preco === 'number' ? preco : parseFloat(preco) || 0) : null;
   const imagem = getMediumSrc(currentVariation?.imagens?.[selectedImageIndex]);
   const altText = currentVariation?.imagens?.[selectedImageIndex]?.altText || product?.nome;
   const imagens = currentVariation?.imagens || [];
 
   const handleAddToCart = async () => {
     // Validação de tamanho
-    if (uniqueSizes.length > 0 && !selectedSize) {
+    if (availableSizes.length > 0 && !selectedSize) {
       setSizeWarning(true);
       showToast(
         'Por favor, selecione a(s) opção(ões) de cor e tamanho do seu produto',
@@ -162,6 +284,15 @@ const ProductDetailSection = ({ product, addToCart }) => {
         }],
       });
 
+      // ── Meta Pixel: AddToCart ────────────────────────────────────────────
+      // Sem CAPI par para AddToCart — event_id gerado mas não enviado ao servidor
+      pixelAddToCart({
+        content_ids:  [product._id?.timestamp || product.id || ''],
+        content_name: product.nome || '',
+        value:        priceNum * quantity,
+        currency:     'BRL',
+      }, generateEventId('AddToCart'));
+
       await addToCart(productWithPrice, quantity, tamanhoFinal, corFinal);
       setTimeout(() => setIsLoading(false), 500);
     } catch (error) {
@@ -194,21 +325,6 @@ const ProductDetailSection = ({ product, addToCart }) => {
       return `R$ ${parseFloat(price.replace(',', '.')).toFixed(2).replace('.', ',')}`;
     return 'Preço sob consulta';
   };
-
-  const MeasurementsTable = () => (
-    <table className="pdp-table">
-      <thead>
-        <tr><th>TAM.</th><th>BUSTO</th><th>CINTURA</th><th>QUADRIL</th></tr>
-      </thead>
-      <tbody>
-        <tr><td>PP</td><td>78-82</td><td>60-64</td><td>86-90</td></tr>
-        <tr><td>P</td><td>82-86</td><td>64-68</td><td>90-94</td></tr>
-        <tr><td>M</td><td>86-90</td><td>68-72</td><td>94-98</td></tr>
-        <tr><td>G</td><td>90-94</td><td>72-76</td><td>98-102</td></tr>
-        <tr><td>GG</td><td>94-98</td><td>76-80</td><td>102-106</td></tr>
-      </tbody>
-    </table>
-  );
 
   const CheckIcon = () => (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="15" height="15">
@@ -290,7 +406,23 @@ const ProductDetailSection = ({ product, addToCart }) => {
 
         {/* Price + Scarcity */}
         <div className="pdp-price-block">
-          <div className="pdp-product-price">{formatPrice(preco)}</div>
+          {/* Preço original riscado — só aparece se tiver desconto */}
+          {temDesconto && precoOriginal != null && (
+            <div className="pdp-price-original">
+              R$ {precoOriginal.toFixed(2).replace('.', ',')}
+            </div>
+          )}
+          {/* Preço final + badge */}
+          <div className="pdp-price-row">
+            <div className={`pdp-product-price${temDesconto ? ' pdp-product-price--discounted' : ''}`}>
+              {formatPrice(preco)}
+            </div>
+            {temDesconto && precoOriginal != null && precoNum != null && (
+              <span className="pdp-discount-badge">
+                -{Math.round((1 - precoNum / precoOriginal) * 100)}%
+              </span>
+            )}
+          </div>
           {currentVariation?.estoque > 0 && currentVariation?.estoque <= 5 && (
             <div className="pdp-scarcity">
               <span className="pdp-scarcity-dot"></span>
@@ -311,7 +443,13 @@ const ProductDetailSection = ({ product, addToCart }) => {
                   <button
                     key={index}
                     className={`pdp-color-btn ${selectedColor === color ? 'selected' : ''}`}
-                    onClick={() => setSelectedColor(color)}
+                    onClick={() => {
+                      // Troca de cor: recomputa tamanhos disponíveis daquela cor
+                      // e limpa o tamanho selecionado (o cliente escolhe de novo).
+                      setSelectedColor(color);
+                      setSelectedSize(null);
+                      setSizeWarning(false);
+                    }}
                     aria-label={`Cor ${color}`}
                   >
                     {color}
@@ -323,11 +461,11 @@ const ProductDetailSection = ({ product, addToCart }) => {
         )}
 
         {/* Size selection */}
-        {uniqueSizes.length > 0 && (
+        {availableSizes.length > 0 && (
           <div className="pdp-size-section">
             <span className="pdp-section-label">Escolha seu tamanho</span>
             <div className="pdp-size-tabs">
-              {uniqueSizes.map((size, index) => (
+              {availableSizes.map((size, index) => (
                 <button
                   key={index}
                   className={`pdp-size-tab ${selectedSize === size ? 'selected' : ''}`}
@@ -453,6 +591,10 @@ const ProductDetailSection = ({ product, addToCart }) => {
               <span className="pdp-benefit-icon">⚡</span>
               Aprovação imediata
             </li>
+            <li className="pdp-benefit-item">
+              <span className="pdp-benefit-icon">📦</span>
+              Envio em até 3 dias úteis após confirmação do pagamento
+            </li>
           </ul>
 
           <div className="pdp-trust-badges">
@@ -466,7 +608,7 @@ const ProductDetailSection = ({ product, addToCart }) => {
             </div>
             <div className="pdp-trust-badge">
               <CheckIcon />
-              <span>🔁 Troca fácil em até 7 dias</span>
+              <span>🔁 Troca em até 30 dias após o recebimento</span>
             </div>
             <div className="pdp-trust-badge">
               <CheckIcon />
@@ -478,7 +620,7 @@ const ProductDetailSection = ({ product, addToCart }) => {
         {/* Measurements — Desktop */}
         <div className="pdp-measurements-desktop">
           <h4>MEDIDAS</h4>
-          <MeasurementsTable />
+          <MeasurementsTable allSizes={allSizes} availableSizes={availableSizes} />
         </div>
 
         {/* Mobile: Description + Measurements */}
@@ -497,7 +639,7 @@ const ProductDetailSection = ({ product, addToCart }) => {
             <span>Ver tabela de medidas</span>
             <i className={`fas fa-chevron-${isTableExpanded ? 'up' : 'down'}`}></i>
           </button>
-          {isTableExpanded && <MeasurementsTable />}
+          {isTableExpanded && <MeasurementsTable allSizes={allSizes} availableSizes={availableSizes} />}
         </div>
       </div>
 

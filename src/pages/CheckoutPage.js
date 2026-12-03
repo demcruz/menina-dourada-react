@@ -13,13 +13,18 @@ import OrderItemsCard from '../components/checkout/OrderItemsCard';
 import PixHowItWorks from '../components/checkout/PixHowItWorks';
 import PaymentMethodSelector from '../components/checkout/PaymentMethodSelector';
 import CreditCardPaymentForm from '../components/checkout/CreditCardPaymentForm';
+import CouponField from '../components/leads/CouponField';
 import AdvancedSEO from '../seo/AdvancedSEO';
 import useFreteCalculator from '../hooks/useFreteCalculator';
 import { getThumbSrc } from '../utils/productImage';
+import { isFreteGratisElegivel, aplicarFreteGratis } from '../utils/freeShipping';
+import { lerDestinoSalvo, formatarCep } from '../utils/freteDestino';
 import '../styles/Checkout.css';
 import '../styles/PaymentMethod.css';
 import '../styles/CreditCardForm.css';
 import { trackEvent } from '../utils/analytics';
+// ── Meta Pixel ──────────────────────────────────────────────────────────────
+import { pixelInitiateCheckout, pixelPurchase, generateEventId } from '../utils/metaPixel';
 
 // Utility functions
 const digitsOnly = (value = '') => (value ?? '').toString().replace(/\D/g, '');
@@ -60,6 +65,40 @@ const normalizePixResponse = (rawResponse, fallbackPayment = {}) => {
 };
 
 const formatCurrency = (value) => (parseFloat(value) || 0).toFixed(2).replace('.', ',');
+
+// ── Idempotência do pagamento ────────────────────────────────────────────────
+// A mesma chave nunca gera duas cobranças no backend. Ela é reaproveitada só
+// enquanto o pedido (forma de pagamento, CPF, total, parcelas) não muda e a
+// última tentativa terminou sem resposta definitiva (rede, timeout, 5xx).
+const newIdempotencyKey = () => {
+  if (typeof window !== 'undefined' && window.crypto?.randomUUID) return window.crypto.randomUUID();
+  const rnd = () => Math.random().toString(36).slice(2, 12);
+  return `${Date.now().toString(36)}-${rnd()}-${rnd()}`;
+};
+
+// Cartão aprovado na hora
+const CARD_APPROVED_STATUSES = ['CONFIRMED', 'RECEIVED'];
+// Cobrança criada, aguardando análise/captura: o resultado chega pelo webhook (WebSocket)
+const CARD_PENDING_STATUSES = ['PENDING', 'AWAITING_RISK_ANALYSIS', 'AUTHORIZED'];
+
+const getErrorCode = (err) => err?.data?.error?.code || err?.data?.code || '';
+
+// Sem resposta definitiva: a cobrança pode ter sido criada. Repetir com a MESMA chave é seguro.
+const isUncertainPaymentError = (err) => {
+  const status = Number(err?.status ?? 0);
+  // Provedor indisponível (ex: chave recusada): nenhuma cobrança foi criada, não adianta repetir
+  if (getErrorCode(err) === 'PAYMENT_PROVIDER_UNAVAILABLE') return false;
+  if (status === 409) return getErrorCode(err) === 'PAYMENT_IN_PROGRESS';
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+};
+
+// Esperas entre novas tentativas automáticas (~45 s no total)
+const PAYMENT_RETRY_DELAYS_MS = [3000, 5000, 8000, 12000, 15000];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const UNCONFIRMED_PAYMENT_MESSAGE =
+  'Não conseguimos confirmar seu pagamento agora. Não pague de novo: confira seu e-mail ou fale com a gente. ' +
+  'Se clicar em pagar novamente, não haverá cobrança duplicada.';
 
 // Credit card error code → user-friendly message
 const CC_ERROR_MESSAGES = {
@@ -111,10 +150,12 @@ const CheckoutPage = ({ cart, emptyCart }) => {
   const [checkoutState, setCheckoutState] = useState(CHECKOUT_STATES.FILLING);
   
   // Form data
-  const [formData, setFormData] = useState({
+  // CEP já calculado no carrinho entra no endereço: o AddressForm busca o endereço
+  // e recalcula o frete para o mesmo destino (uma única referência de CEP)
+  const [formData, setFormData] = useState(() => ({
     email: '', firstName: '', lastName: '', cpf: '', phone: '',
-    zipCode: '', address: '', number: '', complement: '', neighborhood: '', city: '', state: '',
-  });
+    zipCode: formatarCep(lerDestinoSalvo()?.cep), address: '', number: '', complement: '', neighborhood: '', city: '', state: '',
+  }));
   const [errors, setErrors] = useState({});
   
   // Payment state
@@ -129,8 +170,43 @@ const CheckoutPage = ({ cart, emptyCart }) => {
   // Payment method selection (PIX = default, preserves existing flow)
   const [paymentMethod, setPaymentMethod] = useState('PIX');
 
+  // Coupon discount state
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponDiscount, setCouponDiscount] = useState(0);
+  const [cupomFreteGratis, setCupomFreteGratis] = useState(false);
+
   // Credit card form ref (for triggering validation from parent)
   const ccFormRef = useRef(null);
+
+  // Idempotência: { key, fingerprint } da tentativa atual
+  const idempotencyRef = useRef({ key: null, fingerprint: null });
+  const [paymentNotice, setPaymentNotice] = useState(null);
+
+  const getIdempotencyKey = (fingerprint) => {
+    if (!idempotencyRef.current.key || idempotencyRef.current.fingerprint !== fingerprint) {
+      idempotencyRef.current = { key: newIdempotencyKey(), fingerprint };
+    }
+    return idempotencyRef.current.key;
+  };
+  const resetIdempotencyKey = () => { idempotencyRef.current = { key: null, fingerprint: null }; };
+
+  // Envia o pedido; em resposta incerta tenta de novo com a mesma chave (sem cobrança duplicada).
+  const submitPaymentWithRetry = async (payload) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const res = await createPaymentOrder(payload);
+        setPaymentNotice(null);
+        return res;
+      } catch (err) {
+        if (err?.isCanceled || !isUncertainPaymentError(err) || attempt >= PAYMENT_RETRY_DELAYS_MS.length) {
+          setPaymentNotice(null);
+          throw err;
+        }
+        setPaymentNotice('Confirmando seu pagamento, aguarde alguns segundos...');
+        await sleep(PAYMENT_RETRY_DELAYS_MS[attempt]);
+      }
+    }
+  };
   
   // Sistema de frete com API Lambda
   const freteCalculator = useFreteCalculator();
@@ -143,6 +219,7 @@ const CheckoutPage = ({ cart, emptyCart }) => {
     prazoMin,
     prazoMax,
     errorMessage: freteErrorMessage,
+    errorType: freteErrorType,
     opcoesFrete,
     shipmentsInfo,
     setServico,
@@ -172,8 +249,18 @@ const CheckoutPage = ({ cart, emptyCart }) => {
     return total + price * (parseInt(item.quantity) || 0);
   }, 0);
 
-  const shippingCost = freteStatus === 'success' && freteValor !== null ? freteValor : 0;
-  const totalWithShipping = subtotal + shippingCost;
+  // Frete grátis: a partir de R$ 250 em produtos depois do cupom (ou cupom de frete grátis).
+  // A opção mais econômica passa a custar R$ 0; o valor cobrado sai da opção exibida.
+  const temFreteGratis = isFreteGratisElegivel({ subtotal, couponDiscount, cupomFreteGratis });
+  const opcoesFreteExibidas = aplicarFreteGratis(opcoesFrete, temFreteGratis);
+  const opcaoFreteSelecionada = opcoesFreteExibidas.find((op) => op.key === servicoSelecionado) || null;
+  const valorFreteCobrado =
+    freteStatus === 'success' && freteValor !== null && opcaoFreteSelecionada
+      ? opcaoFreteSelecionada.price
+      : null;
+
+  const shippingCost = valorFreteCobrado ?? 0;
+  const totalWithShipping = subtotal + shippingCost - couponDiscount;
 
   const totalQuantity = cart.reduce((acc, item) => acc + (parseInt(item.quantity) || 0), 0);
 
@@ -194,6 +281,20 @@ const CheckoutPage = ({ cart, emptyCart }) => {
     calcularFrete(cep, cart);
   }, [calcularFrete, cart, setCepDestino]);
 
+  // Itens ou quantidades mudaram (ex.: carrinho lateral aberto no checkout):
+  // refaz a cotação para o mesmo CEP, descartando a anterior e respostas atrasadas
+  const cartSignature = cart
+    .map((i) => `${i.id || i.cartItemId}|${i.selectedSize || ''}|${i.selectedColor || ''}|${i.quantity}`)
+    .join(',');
+  const lastCartSignatureRef = useRef(cartSignature);
+  useEffect(() => {
+    if (lastCartSignatureRef.current === cartSignature) return;
+    lastCartSignatureRef.current = cartSignature;
+    if (cepDestino && cepDestino.length === 8 && cart.length > 0) {
+      calcularFrete(cepDestino, cart);
+    }
+  }, [cartSignature, cart, cepDestino, calcularFrete]);
+
   const handleShippingLoad = (options) => {
     // Shipping options loaded — no-op (avoid logging in production)
   };
@@ -202,6 +303,9 @@ const CheckoutPage = ({ cart, emptyCart }) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
     if (errors[name]) setErrors(prev => ({ ...prev, [name]: '' }));
+    // CEP do endereço é o destino do frete: qualquer alteração descarta a cotação
+    // anterior na hora (o recálculo acontece quando o CEP fica completo)
+    if (name === 'zipCode') setCepDestino(value);
   };
 
   const handleCepSearch = (addressData) => {
@@ -282,6 +386,11 @@ const CheckoutPage = ({ cart, emptyCart }) => {
       setError('Por favor, calcule o frete antes de finalizar a compra.');
       return;
     }
+    // O frete cotado precisa ser do mesmo CEP do endereço de entrega
+    if (digitsOnly(formData.zipCode) !== cepDestino) {
+      setError('O CEP do endereço é diferente do CEP do frete. Calcule o frete para o CEP de entrega.');
+      return;
+    }
     
     cleanupRealtime();
     setLoadingCreate(true);
@@ -298,7 +407,11 @@ const CheckoutPage = ({ cart, emptyCart }) => {
     }
 
     // Snapshot data before transitioning
-    const payload = buildPaymentPayload();
+    const basePayload = buildPaymentPayload();
+    const payload = {
+      ...basePayload,
+      idempotencyKey: getIdempotencyKey(['PIX', basePayload.cpfCnpj, basePayload.payment.value].join('|')),
+    };
     const deliverySnapshot = { ...formData, fullName: `${formData.firstName} ${formData.lastName}` };
     const itemsSnapshot = snapshotCartItems(cart);
     const orderTitle = payload?.order?.title || buildOrderTitle();
@@ -313,7 +426,7 @@ const CheckoutPage = ({ cart, emptyCart }) => {
     setLoadingQr(true);
 
     try {
-      const response = await createPaymentOrder(payload);
+      const response = await submitPaymentWithRetry(payload);
       const { paymentId: normalizedPaymentId, paymentMeta: meta, pixQrCode: qr } = normalizePixResponse(response, payload.payment);
       
       if (!normalizedPaymentId) throw new Error('Resposta sem paymentId.');
@@ -330,9 +443,23 @@ const CheckoutPage = ({ cart, emptyCart }) => {
         currency: 'BRL',
         value: Number(totalWithShipping.toFixed(2)),
       });
+
+      // ── Meta Pixel: InitiateCheckout (PIX) ──────────────────────────────
+      pixelInitiateCheckout({
+        value:       Number(totalWithShipping.toFixed(2)),
+        currency:    'BRL',
+        num_items:   totalQuantity,
+        content_ids: cart.map(i => i.id || i.cartItemId).filter(Boolean),
+      }, generateEventId('InitiateCheckout'));
     } catch (err) {
       if (err?.isCanceled) return;
-      setError(err?.data?.message || err?.message || 'Não foi possível processar o pedido. Tente novamente.');
+      if (isUncertainPaymentError(err)) {
+        // Mantém a chave: clicar de novo devolve a mesma cobrança PIX
+        setError('Não conseguimos gerar o QR Code agora. Tente novamente em instantes.');
+      } else {
+        resetIdempotencyKey();
+        setError(err?.data?.error?.message || err?.data?.message || err?.message || 'Não foi possível processar o pedido. Tente novamente.');
+      }
       setCheckoutState(CHECKOUT_STATES.FILLING);
     } finally {
       setLoadingCreate(false);
@@ -364,6 +491,11 @@ const CheckoutPage = ({ cart, emptyCart }) => {
       setError('Por favor, calcule o frete antes de finalizar a compra.');
       return;
     }
+    // O frete cotado precisa ser do mesmo CEP do endereço de entrega
+    if (digitsOnly(formData.zipCode) !== cepDestino) {
+      setError('O CEP do endereço é diferente do CEP do frete. Calcule o frete para o CEP de entrega.');
+      return;
+    }
     // Validate card fields via ref
     if (!ccFormRef.current?.validate()) return;
 
@@ -392,6 +524,14 @@ const CheckoutPage = ({ cart, emptyCart }) => {
       value: Number(totalWithShipping.toFixed(2)),
     });
 
+    // ── Meta Pixel: InitiateCheckout (cartão) ────────────────────────────
+    pixelInitiateCheckout({
+      value:       Number(totalWithShipping.toFixed(2)),
+      currency:    'BRL',
+      num_items:   totalQuantity,
+      content_ids: cart.map(i => i.id || i.cartItemId).filter(Boolean),
+    }, generateEventId('InitiateCheckout'));
+
     // Build payload — same structure as PIX but with billingType CREDIT_CARD + card data
     const fullName = `${safeTrim(formData.firstName)} ${safeTrim(formData.lastName)}`;
     const customerBody = {
@@ -409,13 +549,31 @@ const CheckoutPage = ({ cart, emptyCart }) => {
       ? `20${cardData.expYear}`
       : cardData.expYear;
 
+    // Installment fields — only sent when installments > 1
+    const installmentCount = Number(cardData.installments) || 1;
+    const installmentValue = installmentCount > 1
+      ? Number((totalWithShipping / installmentCount).toFixed(2))
+      : null;
+
+    // Mesma chave enquanto CPF, total e parcelas não mudarem. Trocar o cartão mantém a chave:
+    // se a tentativa anterior chegou a ser cobrada, o backend devolve ela em vez de cobrar de novo.
+    const idempotencyKey = getIdempotencyKey(
+      ['CREDIT_CARD', cleanedBody.cpfCnpj, Number(totalWithShipping.toFixed(2)), installmentCount].join('|')
+    );
+
     const payload = {
       ...cleanedBody,
       createPayment: true,
+      idempotencyKey,
       payment: {
         billingType: 'CREDIT_CARD',
         value: Number(totalWithShipping.toFixed(2)),
         description: orderTitle,
+        // Parcelamento: só envia quando > 1 parcela
+        ...(installmentCount > 1 ? {
+          installmentCount,
+          installmentValue,
+        } : {}),
         creditCard: {
           holderName: cardData.cardName,
           number: digitsOnly(cardData.cardNumber),
@@ -429,23 +587,29 @@ const CheckoutPage = ({ cart, emptyCart }) => {
           email: safeTrim(formData.email),
           postalCode: digitsOnly(formData.zipCode),
           addressNumber: safeTrim(formData.number),
-          phone: digitsOnly(formData.phone),
+          addressComplement: safeTrim(formData.complement) || null,
+          phone: digitsOnly(formData.phone) || null,
+          mobilePhone: digitsOnly(formData.phone) || null, // ← obrigatório pela Asaas
         },
       },
       order: { title: orderTitle, qty: totalQuantity || 1, unitPrice: Number(avgUnitPrice.toFixed(2)) },
     };
 
     try {
-      const response = await createPaymentOrder(payload);
-      const { paymentId: ccPaymentId, status, value } = normalizeCreditCardResponse(response);
+      const response = await submitPaymentWithRetry(payload);
+      const { paymentId: ccPaymentId, status } = normalizeCreditCardResponse(response);
 
       if (!ccPaymentId) throw new Error('Resposta sem paymentId.');
 
-      setPaymentId(ccPaymentId);
-      setPaymentMeta({ value: value || totalWithShipping, dueDate: '' });
+      // Em parcelamento o Asaas devolve a 1ª parcela; o total do pedido é o do carrinho.
+      const orderTotal = Number(totalWithShipping.toFixed(2));
 
-      if (status === 'CONFIRMED' || status === 'RECEIVED') {
+      setPaymentId(ccPaymentId);
+      setPaymentMeta({ value: orderTotal, dueDate: '' });
+
+      if (CARD_APPROVED_STATUSES.includes(status)) {
         // Credit card approved synchronously — go straight to confirmed
+        resetIdempotencyKey();
         setPaymentStatus('PAID');
         setCheckoutState(CHECKOUT_STATES.CONFIRMED);
 
@@ -453,7 +617,7 @@ const CheckoutPage = ({ cart, emptyCart }) => {
         trackEvent('purchase', {
           transaction_id: ccPaymentId,
           currency: 'BRL',
-          value: value || totalWithShipping,
+          value: orderTotal,
           items: itemsSnapshot.map(i => ({
             item_id: i.id,
             item_name: i.name,
@@ -462,12 +626,21 @@ const CheckoutPage = ({ cart, emptyCart }) => {
           })),
         });
 
+        // ── Meta Pixel: Purchase (cartão) ──────────────────────────────────
+        // event_id = 'Purchase_{paymentId}' — mesmo valor enviado pela CAPI no webhook
+        pixelPurchase({
+          value:       orderTotal,
+          currency:    'BRL',
+          content_ids: itemsSnapshot.map(i => i.id).filter(Boolean),
+          order_id:    ccPaymentId,
+        }, generateEventId('Purchase', ccPaymentId));
+
         setTimeout(() => {
           emptyCart?.();
           navigate('/checkout/success', {
             state: {
               paymentId: ccPaymentId,
-              totalAmount: value || totalWithShipping,
+              totalAmount: orderTotal,
               dueDate: '',
               deliveryInfo: deliverySnapshot,
               items: itemsSnapshot,
@@ -477,14 +650,27 @@ const CheckoutPage = ({ cart, emptyCart }) => {
             },
           });
         }, 2000);
+      } else if (CARD_PENDING_STATUSES.includes(status)) {
+        // Cobrança criada e em análise: aguarda o webhook (PAID ou DENIED) pelo WebSocket.
+        // A chave é mantida: se o cliente tentar pagar de novo, recebe esta mesma cobrança.
+        setError(null);
+        setPaymentStatus('PENDING');
+        setCheckoutState(CHECKOUT_STATES.PAYMENT);
+        setWsRetryKey(k => k + 1);
       } else {
-        // Unexpected status — show error but don't break
-        setError(`Pagamento retornou status: ${status}. Entre em contato com o suporte.`);
+        // Status inesperado: a cobrança existe, então não sugere pagar de novo
+        setError(`Recebemos seu pedido, mas o pagamento está com status ${status || 'desconhecido'}. Não pague novamente; fale com a gente para confirmar.`);
       }
     } catch (err) {
       if (err?.isCanceled) return;
-      const errData = err?.data || err?.response?.data || null;
-      setError(getCreditCardErrorMessage(errData));
+      if (isUncertainPaymentError(err)) {
+        // Mantém a chave: nova tentativa não gera cobrança duplicada
+        setError(UNCONFIRMED_PAYMENT_MESSAGE);
+      } else {
+        resetIdempotencyKey();
+        const errData = err?.data || err?.response?.data || null;
+        setError(getCreditCardErrorMessage(errData));
+      }
     } finally {
       setLoadingCreate(false);
     }
@@ -548,6 +734,15 @@ const CheckoutPage = ({ cart, emptyCart }) => {
             })),
           });
 
+          // ── Meta Pixel: Purchase (PIX) ─────────────────────────────────
+          // event_id = 'Purchase_{paymentId}' — mesmo valor enviado pela CAPI no webhook
+          pixelPurchase({
+            value:       paymentMeta?.value ?? subtotal,
+            currency:    'BRL',
+            content_ids: confirmedCartItems.map(i => i.id).filter(Boolean),
+            order_id:    paymentId,
+          }, generateEventId('Purchase', paymentId));
+
           setError(null);
           setPaymentStatus('PAID');
         setCheckoutState(CHECKOUT_STATES.CONFIRMED);
@@ -565,6 +760,7 @@ const CheckoutPage = ({ cart, emptyCart }) => {
               items: confirmedCartItems,
               orderTitle: confirmedOrderTitle || 'Pedido Menina Dourada',
               confirmedAt: new Date().toISOString(),
+              paymentMethod,
             },
           });
         }, 2000);
@@ -576,6 +772,8 @@ const CheckoutPage = ({ cart, emptyCart }) => {
         if (wsStatus === 'DENIED') {
           wsConfirmedRef.current = true;
           cleanupRealtime();
+          // Cobrança recusada: a próxima tentativa precisa de chave nova
+          idempotencyRef.current = { key: null, fingerprint: null };
           setPaymentStatus('IDLE');
           setCheckoutState(CHECKOUT_STATES.FILLING);
           setError('Pagamento recusado pela operadora. Tente outro cartão.');
@@ -601,7 +799,7 @@ const CheckoutPage = ({ cart, emptyCart }) => {
 try { socket.close(); } catch {}
       if (wsRef.current === socket) wsRef.current = null;
     };
-  }, [paymentId, wsRetryKey, paymentStatus, cleanupRealtime, confirmedCartItems, confirmedDeliveryInfo, confirmedOrderTitle, paymentMeta, emptyCart, navigate, subtotal]);
+  }, [paymentId, wsRetryKey, paymentStatus, cleanupRealtime, confirmedCartItems, confirmedDeliveryInfo, confirmedOrderTitle, paymentMeta, emptyCart, navigate, subtotal, paymentMethod]);
 
   // ============================================
   // RENDER: State 1 - FILLING (Form)
@@ -627,22 +825,25 @@ try { socket.close(); } catch {}
 
         {paymentMethod === 'PIX' && <PixInfoCard />}
         {paymentMethod === 'CREDIT_CARD' && (
-          <CreditCardPaymentForm ref={ccFormRef} loading={loadingCreate} />
+          <CreditCardPaymentForm ref={ccFormRef} loading={loadingCreate} totalAmount={totalWithShipping} />
         )}
 
         <OrderSummary
           cart={cart}
           subtotal={subtotal}
+          couponDiscount={couponDiscount}
+          appliedCoupon={appliedCoupon}
           freteState={{
             cepDestino,
             servicoSelecionado,
-            freteValor,
+            freteValor: valorFreteCobrado,
             prazoLabel,
             prazoMin,
             prazoMax,
             status: freteStatus,
             errorMessage: freteErrorMessage,
-            opcoesFrete,
+            errorType: freteErrorType,
+            opcoesFrete: opcoesFreteExibidas,
             shipmentsInfo,
           }}
           onCepChange={handleFreteCepChange}
@@ -651,6 +852,18 @@ try { socket.close(); } catch {}
         />
 
         <CheckoutTrustBlock />
+
+        <CouponField
+          cart={{ subtotal, items: cart, appliedDiscounts: appliedCoupon ? [appliedCoupon] : [] }}
+          customer={{ email: formData.email }}
+          appliedCoupon={appliedCoupon}
+          onApply={(discount, code, _newSubtotal, details) => {
+            setCouponDiscount(discount);
+            setAppliedCoupon(code);
+            setCupomFreteGratis(details?.discountType === 'free_shipping');
+          }}
+          onRemove={() => { setCouponDiscount(0); setAppliedCoupon(null); setCupomFreteGratis(false); }}
+        />
 
         <div className="checkout-cta-container">
           {paymentMethod === 'PIX' && (
@@ -679,6 +892,7 @@ try { socket.close(); } catch {}
           </div>
         </div>
 
+        {paymentNotice && <div className="checkout-message" role="status">{paymentNotice}</div>}
         {error && <div className="checkout-message checkout-message-error">{error}</div>}
 
         <Link to="/produtos" className="checkout-back-link">← Voltar para a loja</Link>
@@ -713,6 +927,8 @@ try { socket.close(); } catch {}
               items={confirmedCartItems}
               subtotal={subtotal}
               shippingCost={confirmedShippingCost}
+              couponDiscount={couponDiscount}
+              appliedCoupon={appliedCoupon}
               compact
             />
           </div>
@@ -736,6 +952,7 @@ try { socket.close(); } catch {}
               isLoading={loadingQr}
             />
             
+            {paymentNotice && <div className="checkout-message" role="status">{paymentNotice}</div>}
             {error && <div className="checkout-message checkout-message-error">{error}</div>}
           </div>
         </div>
@@ -747,6 +964,8 @@ try { socket.close(); } catch {}
           items={confirmedCartItems}
           subtotal={subtotal}
           shippingCost={confirmedShippingCost}
+          couponDiscount={couponDiscount}
+          appliedCoupon={appliedCoupon}
           compact
         />
         <ShippingInfoCard deliveryInfo={confirmedDeliveryInfo} />
@@ -754,6 +973,26 @@ try { socket.close(); } catch {}
           ← Editar dados
         </button>
       </div>
+    </div>
+  );
+
+  // ============================================
+  // RENDER: State 2b - PAYMENT (cartão em análise)
+  // ============================================
+  const renderCardPendingState = () => (
+    <div className="checkout-confirmed-layout checkout-fade-in">
+      <div className="checkout-confirmed-icon">⏳</div>
+      <h2 className="checkout-confirmed-title">Pagamento em análise</h2>
+      <p className="checkout-confirmed-subtitle">
+        Recebemos seu pedido e o pagamento de <strong>R$ {formatCurrency(paymentMeta?.value)}</strong> está
+        sendo analisado pela operadora do cartão. <strong>Não é preciso pagar de novo.</strong>
+      </p>
+      <p className="checkout-confirmed-subtitle">
+        Esta página atualiza sozinha quando a análise terminar. Se preferir, pode fechá-la:
+        você recebe a confirmação por e-mail assim que o pagamento for aprovado.
+      </p>
+      <div className="checkout-confirmed-spinner" />
+      {error && <div className="checkout-message checkout-message-error">{error}</div>}
     </div>
   );
 
@@ -797,18 +1036,21 @@ try { socket.close(); } catch {}
             <OrderSummary
               cart={cart}
               subtotal={subtotal}
+              couponDiscount={couponDiscount}
+              appliedCoupon={appliedCoupon}
               isAccordion
               defaultOpen
               freteState={{
                 cepDestino,
                 servicoSelecionado,
-                freteValor,
+                freteValor: valorFreteCobrado,
                 prazoLabel,
                 prazoMin,
                 prazoMax,
                 status: freteStatus,
                 errorMessage: freteErrorMessage,
-                opcoesFrete,
+                errorType: freteErrorType,
+                opcoesFrete: opcoesFreteExibidas,
                 shipmentsInfo,
               }}
               onCepChange={handleFreteCepChange}
@@ -820,7 +1062,7 @@ try { socket.close(); } catch {}
 
         {/* Render current state */}
         {checkoutState === CHECKOUT_STATES.FILLING && renderFillingState()}
-        {checkoutState === CHECKOUT_STATES.PAYMENT && renderPaymentState()}
+        {checkoutState === CHECKOUT_STATES.PAYMENT && (paymentMethod === 'CREDIT_CARD' ? renderCardPendingState() : renderPaymentState())}
         {checkoutState === CHECKOUT_STATES.CONFIRMED && renderConfirmedState()}
 
         {/* Mobile Fixed CTA - Only in filling state */}

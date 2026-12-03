@@ -1,8 +1,12 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import './CartSidebar.css';
 import { API_BASE_URL } from '../api/axiosInstance';
 import { getThumbSrc } from '../utils/productImage';
+import FreteCalculator from './checkout/FreteCalculator';
+import useFreteCalculator from '../hooks/useFreteCalculator';
+import { isFreteGratisElegivel, aplicarFreteGratis } from '../utils/freeShipping';
+import { lerDestinoSalvo } from '../utils/freteDestino';
 
 const buildImageUrl = (url) => {
     if (!url) return null;
@@ -30,6 +34,49 @@ const CartSidebar = ({ isOpen, toggleCart, cart, removeFromCart, updateCartItemQ
         const numValue = parseFloat(value) || 0;
         return numValue.toFixed(2).replace('.', ',');
     };
+
+    // ── Frete no carrinho: mesma cotação, mesma regra de frete grátis e mesmo CEP do checkout ──
+    const frete = useFreteCalculator();
+    const { calcularFrete, setCepDestino, setServico, cepDestino } = frete;
+
+    // Cupom só existe no checkout; aqui a base do frete grátis é o subtotal
+    const opcoesExibidas = aplicarFreteGratis(frete.opcoesFrete, isFreteGratisElegivel({ subtotal }));
+    const opcaoSelecionada = opcoesExibidas.find((op) => op.key === frete.servicoSelecionado) || null;
+    const freteCobrado = frete.status === 'success' && opcaoSelecionada ? opcaoSelecionada.price : null;
+    const totalComFrete = subtotal + (freteCobrado || 0);
+
+    const cartSignature = cart
+        .map((i) => `${i.id || i.cartItemId}|${i.selectedSize || ''}|${i.selectedColor || ''}|${i.quantity}`)
+        .join(',');
+    const ultimaCotacaoRef = useRef({ sig: null, cep: null });
+
+    // Ao abrir o carrinho (ex.: logo após adicionar um produto) ou mudar itens/quantidades,
+    // cota automaticamente para o CEP já informado. Fechado, não chama a API.
+    useEffect(() => {
+        if (!isOpen || cart.length === 0) return;
+        const cep = cepDestino && cepDestino.length === 8 ? cepDestino : (lerDestinoSalvo()?.cep || '');
+        if (cep.length !== 8) return;
+        const ultima = ultimaCotacaoRef.current;
+        if (ultima.sig === cartSignature && ultima.cep === cep) return;
+        ultimaCotacaoRef.current = { sig: cartSignature, cep };
+        calcularFrete(cep, cart);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen, cartSignature]);
+
+    const handleCalcularFrete = (cep) => {
+        ultimaCotacaoRef.current = { sig: cartSignature, cep };
+        setCepDestino(cep);
+        calcularFrete(cep, cart);
+    };
+
+    // Avisa o ContactWidget para esconder o botão do WhatsApp enquanto o carrinho
+    // está aberto (ele cobria o Total e o "Finalizar Compra")
+    useEffect(() => {
+        const root = document.documentElement;
+        if (isOpen) root.setAttribute('data-cart-open', 'true');
+        else root.removeAttribute('data-cart-open');
+        return () => root.removeAttribute('data-cart-open');
+    }, [isOpen]);
 
     // Mensagem PIX
     const pixMessage = subtotal > 0 ? 'Pagamento via PIX • Aprovação imediata' : '';
@@ -116,6 +163,27 @@ const CartSidebar = ({ isOpen, toggleCart, cart, removeFromCart, updateCartItemQ
                             );
                         })
                     )}
+
+                    {cart.length > 0 && (
+                        <div className="cart-frete">
+                            <FreteCalculator
+                                cepDestino={frete.cepDestino}
+                                servicoSelecionado={frete.servicoSelecionado}
+                                freteValor={freteCobrado}
+                                prazoLabel={frete.prazoLabel}
+                                prazoMin={frete.prazoMin}
+                                prazoMax={frete.prazoMax}
+                                status={frete.status}
+                                errorMessage={frete.errorMessage}
+                                errorType={frete.errorType}
+                                opcoesFrete={opcoesExibidas}
+                                shipmentsInfo={frete.shipmentsInfo}
+                                onCepChange={setCepDestino}
+                                onServicoChange={setServico}
+                                onCalcular={handleCalcularFrete}
+                            />
+                        </div>
+                    )}
                 </div>
 
                 {/* Footer - só mostra se tiver itens */}
@@ -126,10 +194,18 @@ const CartSidebar = ({ isOpen, toggleCart, cart, removeFromCart, updateCartItemQ
                                 <span>Subtotal</span>
                                 <span>R$ {formatCurrency(subtotal)}</span>
                             </div>
+                            {freteCobrado !== null && (
+                                <div className="cart-summary-row">
+                                    <span>Frete ({frete.servicoSelecionado})</span>
+                                    {freteCobrado === 0
+                                        ? <span className="cart-frete-gratis">Grátis</span>
+                                        : <span>R$ {formatCurrency(freteCobrado)}</span>}
+                                </div>
+                            )}
                             <div className="cart-summary-total">
                                 <span>Total</span>
                                 <div className="cart-total-value">
-                                    <strong>R$ {formatCurrency(subtotal)}</strong>
+                                    <strong>R$ {formatCurrency(totalComFrete)}</strong>
                                     <span className="cart-pix-info">{pixMessage}</span>
                                 </div>
                             </div>
