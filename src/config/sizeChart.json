@@ -1,0 +1,17 @@
+{
+  "measurements": {
+    "PP": { "busto": "78–82", "cintura": "60–64", "quadril": "86–90" },
+    "P": { "busto": "82–86", "cintura": "64–68", "quadril": "90–94" },
+    "M": { "busto": "86–90", "cintura": "68–72", "quadril": "94–98" },
+    "G": { "busto": "90–94", "cintura": "72–76", "quadril": "98–102" },
+    "GG": { "busto": "94–98", "cintura": "76–80", "quadril": "102–106" },
+    "XG": { "busto": "98–102", "cintura": "80–84", "quadril": "106–110" },
+    "XXG": { "busto": "102–106", "cintura": "84–88", "quadril": "110–114" }
+  },
+  "howToMeasure": [
+    "Busto: passe a fita métrica na parte mais larga do busto, sem apertar.",
+    "Cintura: meça na parte mais fina do tronco, um pouco acima do umbigo.",
+    "Quadril: meça na parte mais larga do quadril, com os pés juntos."
+  ],
+  "disclaimer": "Use como referência: compare suas medidas com a tabela. Se ficar entre dois tamanhos, confira a página do produto ou fale com a gente pelo WhatsApp."
+}

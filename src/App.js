@@ -4,6 +4,7 @@ import { HelmetProvider } from 'react-helmet-async';
 import { trackPageView } from './utils/analytics';
 import { trackEvent } from './utils/analytics';
 import { initGaUserId, setGaLeadId } from './utils/analytics';
+import { restoreAttribution } from './utils/styleMatch/attribution';
 // ── Meta Pixel ──────────────────────────────────────────────────────────────
 import { initMetaPixel } from './utils/metaPixel';
 import { websiteSchema, organizationSchema, clothingStoreSchema, breadcrumbSchema } from './seo/schema';
@@ -25,7 +26,7 @@ const ContactWidget = lazy(() => import('./components/ContactWidget'));
 const HeroSection          = lazy(() => import('./components/HeroSection'));
 const ProductGrid          = lazy(() => import('./components/ProductGrid'));
 const AboutSection         = lazy(() => import('./components/AboutSection'));
-const NewsletterSection    = lazy(() => import('./components/NewsletterSection'));
+const StyleMatchSection    = lazy(() => import('./components/styleMatch/StyleMatchSection'));
 const AboutPage            = lazy(() => import('./pages/AboutPage'));
 const ContatoPage          = lazy(() => import('./pages/ContatoPage'));
 const CheckoutPage         = lazy(() => import('./pages/CheckoutPage'));
@@ -78,10 +79,12 @@ function App() {
   // o gtag estiver disponível, garantindo que user_id é setado
   // ANTES de qualquer evento disparar.
   useEffect(() => {
-    window.__mdInitGaUserId = initGaUserId;
+    // Além do user_id anônimo, reaplica a atribuição do Style Match (últimos 30 dias)
+    const initGa = () => { initGaUserId(); restoreAttribution(); };
+    window.__mdInitGaUserId = initGa;
     window.__mdSetGaLeadId  = setGaLeadId;
     // Se o GA já carregou (ex: hot reload), inicializa imediatamente
-    if (window.gtag) initGaUserId();
+    if (window.gtag) initGa();
     return () => {
       delete window.__mdInitGaUserId;
       delete window.__mdSetGaLeadId;
@@ -189,7 +192,7 @@ function App() {
                 <HeroSection />
                 <ProductGrid addToCart={addToCart} />
                 <AboutSection />
-                <NewsletterSection />
+                <StyleMatchSection />
               </>
             } />
 

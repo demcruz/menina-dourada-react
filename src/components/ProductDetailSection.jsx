@@ -7,16 +7,8 @@ import { pixelViewContent, pixelAddToCart, generateEventId } from '../utils/meta
 import Toast from './Toast';
 import { useToast } from '../hooks/useToast';
 
-// Medidas padrão por tamanho (cm) — fora do componente para não recriar a cada render
-const SIZE_MEASUREMENTS = {
-  PP:  { busto: '78–82', cintura: '60–64', quadril: '86–90' },
-  P:   { busto: '82–86', cintura: '64–68', quadril: '90–94' },
-  M:   { busto: '86–90', cintura: '68–72', quadril: '94–98' },
-  G:   { busto: '90–94', cintura: '72–76', quadril: '98–102' },
-  GG:  { busto: '94–98', cintura: '76–80', quadril: '102–106' },
-  XG:  { busto: '98–102', cintura: '80–84', quadril: '106–110' },
-  XXG: { busto: '102–106', cintura: '84–88', quadril: '110–114' },
-};
+// Medidas por tamanho (cm) — fonte única compartilhada com o Style Match
+import { SIZE_MEASUREMENTS } from '../config/sizeChart';
 
 // Renderiza tabela de medidas; tamanhos esgotados ficam atenuados
 const MeasurementsTable = ({ allSizes, availableSizes }) => {

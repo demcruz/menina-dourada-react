@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { getProducts as fetchProductsFromApi, setCachedAllProducts } from '../api/axiosInstance';
 import { getProductPath } from '../seo/productUrl';
 import { getProductImageSrc, getMediumSrc, getThumbSrc } from '../utils/productImage';
+import { getProductCategory } from '../utils/productCategory';
 
 const PRODUCTS_PER_PAGE = 9;
 
@@ -357,35 +358,6 @@ const ProductGrid = ({ addToCart }) => {
     loadProducts();
     return () => controller.abort();
   }, [loadAllProducts]);
-
-  const getProductCategory = (product) => {
-    const nome = product?.nome?.toLowerCase() || '';
-    const categoria = product?.categoria?.toLowerCase() || '';
-
-    // O nome do produto é mais confiável que o campo categoria do backend.
-    // Verificamos pelo nome primeiro para evitar classificações erradas.
-    if (nome.includes('canga')) return 'cangas';
-    if (nome.includes('saída') || nome.includes('saida')) return 'saidas';
-    if (nome.includes('maiô') || nome.includes('maio')) return 'maios';
-    if (nome.includes('biquíni') || nome.includes('biquini')) return 'biquinis';
-    if (nome.includes('fitness') || nome.includes('legging')) return 'fitness';
-
-    // Acessórios só pelo nome se explicitamente mencionado
-    if (nome.includes('acessório') || nome.includes('acessorio')) return 'acessorios';
-
-    // Fallback: campo categoria do backend (menos confiável)
-    if (categoria) {
-      if (categoria.includes('biquini') || categoria.includes('biquíni')) return 'biquinis';
-      if (categoria.includes('maio') || categoria.includes('maiô')) return 'maios';
-      if (categoria.includes('saida') || categoria.includes('saída')) return 'saidas';
-      if (categoria.includes('canga')) return 'cangas';
-      if (categoria.includes('fitness') || categoria.includes('esportiv')) return 'fitness';
-      // Acessórios pelo campo categoria só se o nome não indicou outra coisa
-      if (categoria.includes('acessorio') || categoria.includes('acessório')) return 'acessorios';
-    }
-
-    return 'outros';
-  };
 
   const getProductColors = (product) => {
     const colors = new Set();

@@ -43,7 +43,7 @@ async function run() {
           /^lgpd-/,
           /^contact-/,
           /^toast/,
-          /^newsletter-/,
+          /^quiz-/,
           /^skeleton/,
           /^badge-/,
           /^sort-/,

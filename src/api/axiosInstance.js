@@ -170,8 +170,13 @@ export const getAsaasPixQrCode = (paymentId, cfg) =>
 
 
 
-// Newsletter
-export const subscribeToNewsletter = (email, cfg) =>
-  client.post("/newsletter/subscribe", { email }, cfg);
+// Leads — gera (ou devolve) o cupom de boas-vindas do e-mail informado.
+// Fluxo: leads-coupons-lambda → DynamoDB + fila de e-mail com o cupom.
+export const captureLead = (payload, cfg) =>
+  client.post("/api/leads/capture", payload, cfg);
+
+// Style Match: pedido da consultoria por e-mail (consentimento promocional à parte)
+export const submitQuizLead = (payload, cfg) =>
+  client.post("/api/leads/quiz", payload, cfg);
 
 export default client;

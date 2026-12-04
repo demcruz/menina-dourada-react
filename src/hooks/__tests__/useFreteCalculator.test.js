@@ -222,15 +222,15 @@ describe('useFreteCalculator', () => {
     global.fetch.mockImplementation(() => jsonResponse(200, OK_BODY));
 
     // "Carrinho": calcula e escolhe SEDEX
-    const carrinho = renderHook(() => useFreteCalculator());
-    await act(async () => { await carrinho.result.current.calcularFrete('20230-014', CART); });
-    act(() => { carrinho.result.current.setServico('SEDEX'); });
+    const { result: carrinho } = renderHook(() => useFreteCalculator());
+    await act(async () => { await carrinho.current.calcularFrete('20230-014', CART); });
+    act(() => { carrinho.current.setServico('SEDEX'); });
     expect(JSON.parse(window.localStorage.getItem('md_frete_destino'))).toEqual({ cep: '20230014', servico: 'SEDEX' });
 
     // "Checkout": nova instância recalcula e mantém SEDEX
-    const checkout = renderHook(() => useFreteCalculator());
-    await act(async () => { await checkout.result.current.calcularFrete('20230014', CART); });
-    expect(checkout.result.current.servicoSelecionado).toBe('SEDEX');
+    const { result: checkout } = renderHook(() => useFreteCalculator());
+    await act(async () => { await checkout.current.calcularFrete('20230014', CART); });
+    expect(checkout.current.servicoSelecionado).toBe('SEDEX');
   });
 
   it('não salva CEP quando a cotação falha', async () => {

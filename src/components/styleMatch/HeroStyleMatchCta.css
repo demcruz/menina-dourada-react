@@ -1,0 +1,51 @@
+/* Chamada discreta abaixo do banner: secundária, sem competir com o CTA do banner */
+.sm-hero-cta-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 0.75rem 1rem 0;
+}
+
+.sm-hero-cta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--lightest-sand, #F5E3CE);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--darker-sand, #52452C);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sm-hero-cta:hover {
+  border-color: var(--cta-gold-start, #D4A574);
+  box-shadow: 0 6px 16px rgba(82, 69, 44, 0.08);
+}
+
+.sm-hero-cta:focus-visible {
+  outline: 2px solid var(--cta-gold-end, #C49464);
+  outline-offset: 2px;
+}
+
+.sm-hero-cta-extra {
+  color: var(--dark-sand, #7A6B43);
+  font-weight: 500;
+}
+
+.sm-hero-cta-seta {
+  color: var(--cta-gold-end, #C49464);
+}
+
+@media (max-width: 380px) {
+  .sm-hero-cta-extra { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-hero-cta { transition: none; }
+}

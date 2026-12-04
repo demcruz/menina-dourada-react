@@ -4,6 +4,7 @@ import { getProducts as fetchProductsFromApi } from '../api/axiosInstance';
 import { formatBRL } from '../utils/price';
 import { getProductPath } from '../seo/productUrl';
 import { getProductImageSrc } from '../utils/productImage';
+import HeroStyleMatchCta from './styleMatch/HeroStyleMatchCta';
 
 // ─── API endpoint do banner hero ─────────────────────────────────────────────
 // Usa o domínio próprio (api.meninadourada.shop) para passar pelo CSP do site
@@ -293,6 +294,9 @@ const HeroSection = () => {
   return (
     <>
       <HeroCarousel banners={banners} />
+
+      {/* Atalho discreto para a consultoria "Descubra o que combina com você" */}
+      <HeroStyleMatchCta />
 
       {featured.length > 0 && (
         <section className="featured-highlights">

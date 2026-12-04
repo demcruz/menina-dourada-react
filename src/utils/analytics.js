@@ -38,6 +38,14 @@ export const setGaUserId = (userId) => {
  * Inicializa o User-ID anônimo assim que o GA4 estiver disponível.
  * Chamado uma vez no App.js após o gtag carregar.
  */
+/**
+ * Propriedades de usuário do GA4 (ex.: style_match_quiz). Nunca passe dados pessoais.
+ */
+export const setUserProperties = (props = {}) => {
+  if (!window.gtag) return;
+  window.gtag('set', 'user_properties', props);
+};
+
 export const initGaUserId = () => {
   const id = getOrCreateAnonId();
   if (id) setGaUserId(id);

@@ -56,7 +56,19 @@ const PrivacidadePage = () => (
           <li><strong>Entrega:</strong> endereço completo (CEP, rua, número, bairro, cidade, estado)</li>
           <li><strong>Pagamento:</strong> dados de pagamento processados de forma segura via Asaas (não armazenamos dados de cartão)</li>
           <li><strong>Navegação:</strong> cookies de sessão, preferências e dados de analytics (Google Analytics)</li>
+          <li>
+            <strong>Consultoria de estilo ("Descubra o que combina com você"):</strong> se você pedir o
+            resultado por e-mail, guardamos seu e-mail, seu nome (opcional), as respostas do quiz, o
+            perfil identificado, os produtos sugeridos e a origem da visita (parâmetros UTM). Não
+            guardamos seu IP nesse cadastro.
+          </li>
         </ul>
+        <p>
+          Os dados da consultoria são usados para enviar o resultado que você pediu e ficam guardados
+          por até 12 meses. Ofertas e novidades só são enviadas se você marcar a opção específica,
+          que é separada e opcional; nesse caso, guardamos a data e a versão do consentimento e você
+          pode cancelar a qualquer momento pelo link no rodapé dos e-mails.
+        </p>
       </div>
 
       <div className="inst-section">
@@ -65,6 +77,7 @@ const PrivacidadePage = () => (
           <li>Processar e entregar seus pedidos</li>
           <li>Enviar confirmações de compra e atualizações de entrega</li>
           <li>Calcular frete e prazo de entrega</li>
+          <li>Enviar por e-mail a consultoria de estilo que você pediu</li>
           <li>Responder dúvidas e solicitações de suporte</li>
           <li>Melhorar nossos produtos e serviços</li>
           <li>Cumprir obrigações legais e fiscais</li>

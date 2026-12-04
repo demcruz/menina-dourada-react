@@ -124,6 +124,24 @@ export function pixelInitiateCheckout({ value, currency = 'BRL', num_items, cont
 }
 
 /**
+ * Lead — disparado quando a cliente deixa o e-mail (quiz, pop-up etc.).
+ * Sem CAPI par por enquanto — event_id opcional.
+ *
+ * @param {object} params
+ * @param {string} params.content_name     — origem do lead (ex: 'quiz_canga')
+ * @param {string} [params.content_category] — segmento (ex: perfil do quiz)
+ * @param {string} [eventId]                — event_id para deduplicação futura
+ */
+export function pixelLead({ content_name, content_category }, eventId) {
+  fbq(
+    'track',
+    'Lead',
+    { content_name, content_category },
+    eventId ? { eventID: eventId } : {}
+  );
+}
+
+/**
  * Purchase — disparado na confirmação do pedido.
  * IMPORTANTE: o eventId aqui DEVE ser o mesmo enviado para a CAPI
  * para garantir deduplicação correta.
