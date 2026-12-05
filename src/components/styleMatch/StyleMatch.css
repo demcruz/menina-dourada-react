@@ -205,6 +205,30 @@
 
 .sm-pergunta:focus, .sm-resultado-titulo:focus, .sm-completa:focus { outline: none; }
 
+/* Ao voltar de um produto, o título não fica escondido atrás do cabeçalho fixo */
+.sm-pergunta { scroll-margin-top: calc(var(--header-height, 130px) + 1rem); }
+
+/* Atalho logo abaixo do perfil: no celular o formulário fica bem mais abaixo */
+.sm-atalho-email {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  justify-content: center;
+  margin: 0.25rem 0 0;
+  border-color: var(--cta-gold-start);
+  color: var(--darker-sand);
+  font-weight: 700;
+}
+
+@media (min-width: 640px) {
+  .sm-atalho-email { width: auto; }
+}
+
+.sm-atalho-ok { margin: 0.25rem 0 0; color: #2f6b3a; font-size: 0.9rem; font-weight: 700; }
+
+.sm-nota--antes { margin: -0.4rem 0 0.75rem; }
+
 .sm-opcoes { display: grid; grid-template-columns: 1fr; gap: 0.65rem; }
 @media (min-width: 640px) { .sm-opcoes { grid-template-columns: 1fr 1fr; } }
 

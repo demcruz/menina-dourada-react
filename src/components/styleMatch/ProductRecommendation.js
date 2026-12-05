@@ -16,8 +16,15 @@ export function displayPrice(variation) {
  * Cartão de produto recomendado: foto real, nome, preço atual, disponibilidade
  * e motivos verdadeiros (atributos que casaram com as respostas).
  */
-export default function ProductRecommendation({ item, position, badge, onSelect }) {
-  const { product, displayVariation, reasons = [], sizeNeedsCheck } = item;
+/** Texto de disponibilidade, conforme a validação por variante. */
+export function availabilityText(sizeStatus, size) {
+  if (sizeStatus === 'confirmed' && size) return `Disponível no tamanho ${size}`;
+  if (sizeStatus === 'shared' && size) return `Tamanho ${size} a confirmar`;
+  return 'Disponível';
+}
+
+export default function ProductRecommendation({ item, position, badge, onSelect, size }) {
+  const { product, displayVariation, reasons = [], sizeStatus } = item;
   const { price, original } = displayPrice(displayVariation);
   const img = displayVariation?.imagens?.[0];
   const src = img ? getThumbSrc(img) : getProductImageSrc(product, 'thumb');
@@ -39,16 +46,15 @@ export default function ProductRecommendation({ item, position, badge, onSelect 
             {original != null && <s aria-label={`De R$ ${formatBRL(original)}`}>R$ {formatBRL(original)}</s>}
             <strong>R$ {formatBRL(price)}</strong>
           </span>
-          <span className="sm-produto-disponivel">Disponível</span>
-          {reasons.length > 0 && (
+          <span className={sizeStatus === 'shared' ? 'sm-produto-aviso' : 'sm-produto-disponivel'}>
+            {availabilityText(sizeStatus, size)}
+          </span>
+          {reasons.filter((r) => r.type !== 'size').length > 0 && (
             <span className="sm-produto-motivos">
-              {reasons.slice(0, 3).map((r) => (
+              {reasons.filter((r) => r.type !== 'size').slice(0, 3).map((r) => (
                 <span key={r.text} className="sm-motivo">✓ {r.text}</span>
               ))}
             </span>
-          )}
-          {sizeNeedsCheck && (
-            <span className="sm-produto-aviso">Confirme seu tamanho na página do produto</span>
           )}
           <span className="sm-produto-cta" aria-hidden="true">Ver produto →</span>
         </span>

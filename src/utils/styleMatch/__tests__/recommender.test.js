@@ -13,7 +13,7 @@ const answersArb = (quiz) =>
   );
 
 // Catálogo gerado: nomes/tags com palavras do dicionário, estoque e ativo aleatórios
-const WORDS = ['cortininha', 'fio dental', 'bojo', 'tomara que caia', 'conjunto', 'short', 'top', 'legging', 'pompom', 'tropical', 'franjas', 'viscose', 'recorte', 'academia', 'corrida', 'elegante', 'liso'];
+const WORDS = ['cortininha', 'fio dental', 'bojo', 'sem bojo', 'sustentação', 'não tem bojo', 'tomara que caia', 'conjunto', 'short', 'top', 'legging', 'pompom', 'tropical', 'franjas', 'viscose', 'recorte', 'academia', 'corrida', 'elegante', 'liso'];
 const NOMES = ['Biquíni', 'Maiô', 'Canga', 'Conjunto Fitness', 'Legging Fitness', 'Short Fitness', 'Saída de Praia'];
 const CORES = ['Preto', 'Branco', 'Vermelho', 'Rosa / Azul', 'Verde Militar', 'Marsala', 'Multicolorido', 'Tropical', 'Nude'];
 const TAMANHOS = [['P'], ['M'], ['G'], ['GG'], ['P', 'M', 'G'], 'Único', ['PP', 'P']];
@@ -59,14 +59,26 @@ describe('recommend — propriedades', () => {
       recommend({ quiz, answers, products }).items.forEach((i) => expect(getProductCategory(i.product)).toBe(quiz.category));
     }));
 
-  it('respeita o tamanho informado (ou Único) em variação com estoque', () =>
+  // Com tamanho: recomendado = variante com estoque só daquele tamanho; "a confirmar" =
+  // tamanho dentro de variante com vários tamanhos e um estoque. "Único" nunca vale como o tamanho.
+  const singleSizeStock = (p, size) => stockVariations(p).some((v) => { const g = variationSizes(v).filter((s) => s !== 'UNICO'); return g.length === 1 && g[0] === size; });
+  const sharedStock = (p, size) => stockVariations(p).some((v) => variationSizes(v).length > 1 && variationSizes(v).includes(size));
+  it('valida o tamanho por variante (recomendado x a confirmar)', () =>
     run(({ quiz, answers, products }) => {
       const size = sizeOf(quiz, answers);
-      if (!size) return;
-      recommend({ quiz, answers, products }).items.forEach((i) => {
-        const ok = stockVariations(i.product).some((v) => variationSizes(v).includes(size) || variationSizes(v).includes('UNICO'));
-        expect(ok).toBe(true);
-        expect((Number(i.displayVariation.estoque) || 0) > 0).toBe(true);
+      const r = recommend({ quiz, answers, products });
+      const ok = r.items.every((i) => !size || (singleSizeStock(i.product, size) && variationSizes(i.displayVariation).includes(size) && i.displayVariation.estoque > 0))
+        && r.toConfirm.every((i) => Boolean(size) && !singleSizeStock(i.product, size) && sharedStock(i.product, size));
+      expect(ok).toBe(true);
+      expect(r.toConfirm.length).toBeLessThanOrEqual(2);
+    }));
+
+  it('não cita a mesma evidência duas vezes nem atributo negado', () =>
+    run(({ quiz, answers, products }) => {
+      const r = recommend({ quiz, answers, products });
+      [...r.items, ...r.toConfirm].forEach(({ reasons }) => {
+        const terms = reasons.filter((x) => x.type === 'keyword').map((x) => normalizar(x.term));
+        expect(new Set(terms).size).toBe(terms.length);
       });
     }));
 
@@ -144,6 +156,47 @@ describe('recommend — catálogo real (03/12/2026)', () => {
     const answers = { uso: 'saia', estilo: 'tropical', combinar: 'ambos', ocasiao: 'praia', aprender: 'amarracoes' };
     const extra = crossSell({ quiz: byId.canga, answers, products: catalogo });
     expect(extra.map((x) => getProductCategory(x.product)).sort()).toEqual(['biquinis', 'maios']);
+  });
+
+  it('teste do Diego: sustentação + GG não indica cortininha "sem bojo" nem tamanho único', () => {
+    const answers = { modelo: 'top_sustentacao', valor: 'sustentacao', local: 'praia', cores: 'neutras', tamanho: 'GG' };
+    const r = recommend({ quiz: byId.biquini, answers, products: catalogo });
+    const todos = [...r.items, ...r.toConfirm];
+    expect(todos.some((i) => /cortininha/i.test(i.product.nome))).toBe(false);
+    expect(todos.some((i) => /vinho/i.test(i.product.nome))).toBe(false);
+    expect(todos.flatMap((i) => i.reasons).some((x) => /bojo/i.test(x.text))).toBe(false);
+    expect(r.fallback).toBe(true); // nenhum biquíni com GG confirmado hoje
+  });
+
+  it('"sem bojo" não conta como bojo; "contém bojo" conta', () => {
+    const answers = { modelo: 'top_sustentacao', valor: 'conforto', local: 'praia', cores: 'neutras', tamanho: 'M' };
+    const base = { categoria: 'Roupas de banho > Biquínis', ativo: true, tags: [] };
+    const produtos = [
+      { ...base, id: 'a', nome: 'Biquíni A', descricao: 'Cortininha fita (sem bojo).', variacoes: [{ cor: 'Preto', tamanho: ['M'], estoque: 1 }] },
+      { ...base, id: 'b', nome: 'Biquíni B', descricao: 'Top com bojo removível.', variacoes: [{ cor: 'Preto', tamanho: ['M'], estoque: 1 }] },
+    ];
+    const r = recommend({ quiz: byId.biquini, answers, products: produtos });
+    expect(r.items.map((i) => i.product.id)).toEqual(['b']);
+    expect(r.items[0].reasons.filter((x) => x.type === 'keyword').map((x) => x.term)).toEqual(['bojo']);
+  });
+
+  it('marquinha + GG: cortininha com estoque compartilhado vai para "a confirmar"', () => {
+    const answers = { modelo: 'cortininha', valor: 'marquinha', local: 'praia', cores: 'neutras', tamanho: 'GG' };
+    const r = recommend({ quiz: byId.biquini, answers, products: catalogo });
+    expect(r.items).toEqual([]);
+    expect(r.toConfirm.map((i) => i.product.nome)).toEqual([expect.stringMatching(/Cortininha/)]);
+    expect(r.toConfirm[0].sizeStatus).toBe('shared');
+  });
+
+  it('fitness GG: só conjuntos com variante GG em estoque, como confirmados', () => {
+    const answers = { atividade: 'musculacao', peca: 'conjunto', valor: 'sustentacao', estilo: 'colorido', tamanho: 'GG' };
+    const r = recommend({ quiz: byId.fitness, answers, products: catalogo });
+    expect(r.items.length).toBeGreaterThan(0);
+    r.items.forEach((i) => {
+      expect(i.sizeStatus).toBe('confirmed');
+      expect(variationSizes(i.displayVariation)).toEqual(['GG']);
+    });
+    expect(r.items.some((i) => /SHORT DUPLO|TOP FAIXA/i.test(i.product.nome))).toBe(false); // não têm GG
   });
 
   it('motivo de palavra-chave mostra o termo original com acento', () => {

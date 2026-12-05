@@ -6,7 +6,10 @@ import { recommend, crossSell, sizeAnswerOf } from '../../utils/styleMatch/recom
 import { getSizeGuide, HOW_TO_MEASURE, SIZE_DISCLAIMER } from '../../utils/styleMatch/sizeGuide';
 import { displayPrice } from './ProductRecommendation';
 import ProductRecommendation from './ProductRecommendation';
-import LeadCaptureForm from './LeadCaptureForm';
+import LeadCaptureForm, { EMAIL_INPUT_ID } from './LeadCaptureForm';
+
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const toGaItem = (item, index) => ({
   item_id: item.product.id,
@@ -54,10 +57,13 @@ function SizeGuide({ guide }) {
 
 export default function QuizResult({
   quiz, answers, profileId, catalog, onRetryCatalog, onRestart, onExit, titleRef, startedAt, runKey,
+  restored = false, leadSent = false, onLeadSent, onProductOpen,
 }) {
   const [fullOpen, setFullOpen] = useState(false);
   const fullRef = useRef(null);
-  const recViewSent = useRef(false);
+  const leadRef = useRef(null);
+  // Ao voltar de um produto, a vista não conta de novo no GA4
+  const recViewSent = useRef(restored);
 
   const profile = quiz.profiles.find((p) => p.id === profileId) || quiz.profiles[0];
   const picks = selectedOptions(quiz, answers);
@@ -70,11 +76,14 @@ export default function QuizResult({
   const products = catalog?.status === 'ready' ? catalog.products : null;
   const rec = useMemo(() => (products ? recommend({ quiz, answers, products }) : null), [products, quiz, answers]);
   const extra = useMemo(
-    () => (products && rec ? crossSell({ quiz, answers, products, excludeIds: rec.items.map((i) => i.product.id) }) : []),
+    () => (products && rec
+      ? crossSell({ quiz, answers, products, excludeIds: [...rec.items, ...rec.toConfirm].map((i) => i.product.id) })
+      : []),
     [products, rec, quiz, answers]
   );
   const matched = rec ? rec.items.filter((i) => i.matched) : [];
   const others = rec ? rec.items.filter((i) => !i.matched) : [];
+  const toConfirm = rec ? rec.toConfirm : [];
   const listId = `style_match_${quiz.id}`;
   const base = { quiz_id: quiz.id, quiz_version: quiz.version, profile_id: profile.id };
 
@@ -87,15 +96,20 @@ export default function QuizResult({
       item_list_id: listId,
       items: rec.items.map(toGaItem),
       recommendation_count: rec.items.length,
+      to_confirm_count: rec.toConfirm.length,
       fallback: rec.fallback,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rec]);
 
-  const onRecClick = (item, index) =>
+  const onRecClick = (item, index) => {
+    onProductOpen?.();
     trackEvent('recommendation_click', { ...base, item_list_id: listId, items: [toGaItem(item, index)] });
-  const onCrossClick = (item, index) =>
+  };
+  const onCrossClick = (item, index) => {
+    onProductOpen?.();
     trackEvent('cross_sell_click', { ...base, item_list_id: `${listId}_cross`, items: [toGaItem(item, index)] });
+  };
 
   const toggleFull = () => {
     setFullOpen((open) => {
@@ -103,6 +117,37 @@ export default function QuizResult({
       return !open;
     });
   };
+
+  // Atalho: leva direto ao formulário de e-mail (no celular ele fica bem abaixo)
+  const goToEmail = () => {
+    leadRef.current?.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+    setTimeout(() => document.getElementById(EMAIL_INPUT_ID)?.focus({ preventScroll: true }), prefersReducedMotion() ? 0 : 350);
+  };
+
+  const productList = (list, offset, withBadge) => (
+    <ul className="sm-produtos">
+      {list.map((item, i) => (
+        <ProductRecommendation
+          key={item.product.id}
+          item={item}
+          size={sizeChosen}
+          position={offset + i}
+          badge={withBadge && i === 0 ? 'Mais combina com você' : null}
+          onSelect={onRecClick}
+        />
+      ))}
+    </ul>
+  );
+
+  const confirmBlock = toConfirm.length > 0 && (
+    <>
+      <h4 className="sm-bloco-titulo">Têm {sizeChosen} na grade, mas confirme o tamanho</h4>
+      <p className="sm-nota sm-nota--antes">
+        Nestas peças, um único estoque vale para vários tamanhos. Abra o produto para conferir se o {sizeChosen} está disponível.
+      </p>
+      {productList(toConfirm, matched.length + others.length, false)}
+    </>
+  );
 
   let vitrine;
   if (catalog?.status === 'error') {
@@ -120,13 +165,16 @@ export default function QuizResult({
     );
   } else if (rec.fallback) {
     vitrine = (
-      <div className="sm-aviso">
-        <p>
-          Ainda não temos {quiz.categoryLabel} disponíveis{sizeChosen ? ` no tamanho ${sizeChosen}` : ''} agora.
-          As dicas desta consultoria continuam valendo para a sua próxima escolha.
-        </p>
-        <Link to={quiz.categoryUrl} className="sm-link">Ver todos os {quiz.categoryLabel} da loja →</Link>
-      </div>
+      <>
+        <div className="sm-aviso">
+          <p>
+            Ainda não temos {quiz.categoryLabel} com estoque confirmado{sizeChosen ? ` no tamanho ${sizeChosen}` : ''} para o que você escolheu.
+            As dicas desta consultoria continuam valendo para a sua próxima escolha.
+          </p>
+          <Link to={quiz.categoryUrl} className="sm-link">Ver todos os {quiz.categoryLabel} da loja →</Link>
+        </div>
+        {confirmBlock}
+      </>
     );
   } else {
     vitrine = (
@@ -134,23 +182,16 @@ export default function QuizResult({
         {matched.length > 0 && (
           <>
             <h4 className="sm-bloco-titulo">{quiz.recommendationsTitle}</h4>
-            <ul className="sm-produtos">
-              {matched.map((item, i) => (
-                <ProductRecommendation key={item.product.id} item={item} position={i} badge={i === 0 ? 'Mais combina com você' : null} onSelect={onRecClick} />
-              ))}
-            </ul>
+            {productList(matched, 0, true)}
           </>
         )}
         {others.length > 0 && (
           <>
-            <h4 className="sm-bloco-titulo">{matched.length > 0 ? 'Também disponíveis' : 'Disponíveis'}{sizeChosen ? ' no seu tamanho' : ' agora'}</h4>
-            <ul className="sm-produtos">
-              {others.map((item, i) => (
-                <ProductRecommendation key={item.product.id} item={item} position={matched.length + i} onSelect={onRecClick} />
-              ))}
-            </ul>
+            <h4 className="sm-bloco-titulo">{matched.length > 0 ? 'Também disponíveis' : 'Disponíveis'}{sizeChosen ? ` no tamanho ${sizeChosen}` : ' agora'}</h4>
+            {productList(others, matched.length, false)}
           </>
         )}
+        {confirmBlock}
       </>
     );
   }
@@ -162,6 +203,14 @@ export default function QuizResult({
         <span aria-hidden="true">{profile.emoji} </span>{profile.title}
       </h3>
       <p className="sm-resultado-texto">{profile.description}</p>
+
+      {leadSent ? (
+        <p className="sm-atalho-ok">✓ Resultado enviado por e-mail</p>
+      ) : (
+        <button type="button" className="sm-botao-sec sm-atalho-email" onClick={goToEmail}>
+          <span aria-hidden="true">✉️</span> Enviar meu resultado por e-mail
+        </button>
+      )}
 
       <div className="sm-bloco">
         <h4 className="sm-bloco-titulo">Dicas para você</h4>
@@ -175,23 +224,28 @@ export default function QuizResult({
           <h4 className="sm-bloco-titulo">{quiz.crossSell.title}</h4>
           <ul className="sm-produtos sm-produtos--extra">
             {extra.map((item, i) => (
-              <ProductRecommendation key={item.product.id} item={item} position={i} onSelect={onCrossClick} />
+              <ProductRecommendation key={item.product.id} item={item} size={sizeChosen} position={i} onSelect={onCrossClick} />
             ))}
           </ul>
         </div>
       )}
 
-      <LeadCaptureForm
-        quiz={quiz}
-        answers={answers}
-        profileId={profile.id}
-        recommendedIds={rec ? rec.items.map((i) => i.product.id) : []}
-        crossSellIds={extra.map((x) => x.product.id)}
-        startedAt={startedAt}
-        fullOpen={fullOpen}
-        onShowFull={toggleFull}
-        key={runKey}
-      />
+      <div ref={leadRef}>
+        <LeadCaptureForm
+          quiz={quiz}
+          answers={answers}
+          profileId={profile.id}
+          recommendedIds={rec ? rec.items.map((i) => i.product.id) : []}
+          crossSellIds={extra.map((x) => x.product.id)}
+          startedAt={startedAt}
+          fullOpen={fullOpen}
+          onShowFull={toggleFull}
+          alreadySent={leadSent}
+          suppressViewEvent={restored}
+          onSent={onLeadSent}
+          key={runKey}
+        />
+      </div>
 
       <div id="sm-completa" className="sm-completa" hidden={!fullOpen} ref={fullRef} tabIndex={-1}>
         <h4 className="sm-completa-titulo">Sua consultoria completa</h4>

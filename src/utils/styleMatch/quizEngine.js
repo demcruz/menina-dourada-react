@@ -1,6 +1,6 @@
-import { findOption, isCompleteAnswers, resolveProfile } from './profileCore';
+import { findOption, isCompleteAnswers, resolveProfile, sizeAvailability, variationsForSize, variationSizes } from './profileCore';
 
-export { findOption, isCompleteAnswers, resolveProfile };
+export { findOption, isCompleteAnswers, resolveProfile, sizeAvailability, variationsForSize, variationSizes };
 
 export const QUESTIONS_PER_QUIZ = 5;
 const COLOR_FAMILIES = ['neutras', 'vibrantes', 'estampadas', 'terrosos'];

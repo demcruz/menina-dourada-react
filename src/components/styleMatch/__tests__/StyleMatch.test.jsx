@@ -55,6 +55,8 @@ async function completeQuiz(container, quizId) {
 beforeEach(() => {
   jest.clearAllMocks();
   window.localStorage.clear();
+  window.sessionStorage.clear(); // a sessão do quiz de um teste não pode vazar para o próximo
+  document.documentElement.removeAttribute('data-quiz-ativo');
   getAllProductsCached.mockResolvedValue(catalogo);
 });
 
@@ -210,6 +212,85 @@ describe('StyleMatchSection', () => {
     await screen.findByRole('heading', { name: 'Como pretende utilizar sua canga?' });
     expect(screen.getAllByRole('radio').every((r) => !r.checked)).toBe(true);
     expect(events('quiz_started')).toHaveLength(2);
+  });
+
+  it('voltar de um produto reabre o mesmo resultado, sem responder de novo e sem duplicar eventos', async () => {
+    const first = render(<StyleMatchSection />);
+    const quiz = await completeQuiz(first.container, 'maio');
+    await waitFor(() => expect(first.container.querySelectorAll('.sm-produto[href^="/produto/"]').length).toBeGreaterThan(0));
+    const titulo = first.container.querySelector('.sm-resultado-titulo').textContent;
+    fireEvent.click(first.container.querySelector('.sm-produto[href^="/produto/"]')); // abre o produto
+    first.unmount(); // a home sai da tela
+
+    trackEvent.mockClear();
+    const back = render(<StyleMatchSection />); // botão Voltar do navegador
+    await waitFor(() => expect(back.container.querySelector('.sm-resultado-titulo')).not.toBeNull());
+    expect(back.container.querySelector('.sm-resultado-titulo').textContent).toBe(titulo);
+    await waitFor(() => expect(back.container.querySelectorAll('.sm-produto[href^="/produto/"]').length).toBeGreaterThan(0));
+    expect(events('quiz_started')).toHaveLength(0);
+    expect(events('quiz_completed')).toHaveLength(0);
+    expect(events('recommendation_view')).toHaveLength(0);
+    expect(quiz.id).toBe('maio');
+  });
+
+  it('pergunta em andamento também é preservada', async () => {
+    const first = render(<StyleMatchSection />);
+    fireEvent.click(first.container.querySelector('[data-sm-card="fitness"]'));
+    await screen.findByRole('heading', { name: 'Qual atividade você pratica?' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Corrida' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+    await screen.findByRole('heading', { name: 'Qual peça procura?' });
+    first.unmount();
+
+    render(<StyleMatchSection />);
+    expect(await screen.findByRole('heading', { name: 'Qual peça procura?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Voltar/ }));
+    expect(await screen.findByRole('radio', { name: 'Corrida' })).toBeChecked();
+  });
+
+  it('"Escolher outra categoria" encerra a sessão e mostra os cards da próxima vez', async () => {
+    const first = render(<StyleMatchSection />);
+    await completeQuiz(first.container, 'canga');
+    fireEvent.click(screen.getByRole('button', { name: 'Escolher outra categoria' }));
+    first.unmount();
+    render(<StyleMatchSection />);
+    expect(await screen.findAllByRole('button', { name: 'Começar consultoria' })).toHaveLength(4);
+  });
+
+  it('atalho "Enviar meu resultado por e-mail" fica logo abaixo do perfil e leva ao campo de e-mail', async () => {
+    const { container } = render(<StyleMatchSection />);
+    await completeQuiz(container, 'biquini');
+    const atalho = screen.getByRole('button', { name: /Enviar meu resultado por e-mail/ });
+    const resultado = container.querySelector('.sm-resultado');
+    const ordem = [...resultado.querySelectorAll('.sm-resultado-texto, .sm-atalho-email, .sm-bloco')];
+    expect(ordem[0].className).toContain('sm-resultado-texto');
+    expect(ordem[1]).toBe(atalho); // antes das dicas e dos produtos
+    fireEvent.click(atalho);
+    await waitFor(() => expect(screen.getByLabelText('E-mail')).toHaveFocus());
+
+    submitQuizLead.mockResolvedValue({ ok: true, leadId: 'x', emailQueued: true, duplicate: false });
+    fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: EMAIL } });
+    fireEvent.click(screen.getByRole('button', { name: 'Quero receber por e-mail' }));
+    expect(await screen.findByText('✓ Resultado enviado por e-mail')).toBeInTheDocument();
+  });
+
+  it('esconde o WhatsApp flutuante enquanto o quiz está na tela', async () => {
+    const original = global.IntersectionObserver;
+    global.IntersectionObserver = class {
+      constructor(cb) { this.cb = cb; }
+      observe() { this.cb([{ isIntersecting: true }]); }
+      disconnect() {}
+    };
+    try {
+      const { container, unmount } = render(<StyleMatchSection />);
+      expect(document.documentElement.getAttribute('data-quiz-ativo')).toBeNull();
+      fireEvent.click(container.querySelector('[data-sm-card="canga"]'));
+      await waitFor(() => expect(document.documentElement.getAttribute('data-quiz-ativo')).toBe('true'));
+      unmount();
+      expect(document.documentElement.getAttribute('data-quiz-ativo')).toBeNull();
+    } finally {
+      global.IntersectionObserver = original;
+    }
   });
 
   it('campo isca fica fora da navegação e de leitores de tela', async () => {

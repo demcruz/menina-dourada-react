@@ -6,6 +6,7 @@ import { pixelLead } from '../../utils/metaPixel';
 import { LEAD_SOURCE } from '../../config/styleMatch/cards';
 
 export const PROMO_CONSENT_VERSION = '2026-12-style-match-v1';
+export const EMAIL_INPUT_ID = 'sm-email';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function utmAtual() {
@@ -35,17 +36,19 @@ export function leadErrorMessage(err) {
  */
 export default function LeadCaptureForm({
   quiz, answers, profileId, recommendedIds, crossSellIds, startedAt, onShowFull, fullOpen,
+  alreadySent = false, suppressViewEvent = false, onSent,
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [promo, setPromo] = useState(false);
   const [website, setWebsite] = useState(''); // isca para robôs
-  const [status, setStatus] = useState('idle'); // idle | sending | success
+  // Voltando de um produto depois de enviar: mostra o envio já feito, sem pedir de novo
+  const [status, setStatus] = useState(alreadySent ? 'success' : 'idle'); // idle | sending | success
   const [fieldError, setFieldError] = useState('');
   const [generalError, setGeneralError] = useState('');
   const [duplicate, setDuplicate] = useState(false);
   const cardRef = useRef(null);
-  const viewSent = useRef(false);
+  const viewSent = useRef(suppressViewEvent);
   const emailRef = useRef(null);
 
   const base = { quiz_id: quiz.id, quiz_version: quiz.version, profile_id: profileId };
@@ -104,6 +107,7 @@ export default function LeadCaptureForm({
       }
       setDuplicate(Boolean(res.duplicate));
       setStatus('success');
+      onSent?.();
       if (!res.duplicate) {
         // Sem e-mail, nome ou leadId no GA4/Pixel
         trackEvent('generate_lead', { ...base, lead_source: LEAD_SOURCE, promo_consent: promo, currency: 'BRL', value: 0 });
@@ -138,7 +142,7 @@ export default function LeadCaptureForm({
       <div className="sm-lead sm-lead--sucesso" ref={cardRef} role="status">
         <p className="sm-lead-titulo">{duplicate ? 'Você já pediu esta consultoria hoje' : 'Pronto! Sua consultoria está a caminho'}</p>
         <p className="sm-lead-texto">
-          {duplicate
+          {duplicate || !email.trim()
             ? 'Confira sua caixa de entrada e também a pasta de spam ou promoções.'
             : `Enviamos para ${email.trim()}. Se não chegar em alguns minutos, confira a pasta de spam ou promoções.`}
         </p>
@@ -170,6 +174,7 @@ export default function LeadCaptureForm({
           <span>E-mail</span>
           <input
             ref={emailRef}
+            id={EMAIL_INPUT_ID}
             type="email"
             inputMode="email"
             value={email}

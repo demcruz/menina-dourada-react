@@ -53,6 +53,16 @@
     transform: scale(.9) translateY(6px);
 }
 
+/* Celular e tablet: some enquanto o quiz "Descubra o que combina com você" está na tela
+   (cobria opções como "Saída de praia") */
+@media (max-width: 1023px) {
+    [data-quiz-ativo="true"] .cw-fab:not(.cw-fab--active) {
+        opacity: 0;
+        pointer-events: none;
+        transform: scale(.9) translateY(6px);
+    }
+}
+
 .cw-fab--active {
     width: 52px;
     height: 52px;

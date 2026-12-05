@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import config from '../../config/styleMatch/quizzes.v1.json';
 import { trackEvent } from '../../utils/analytics';
 import { saveAttribution } from '../../utils/styleMatch/attribution';
+import { saveQuizSession, markReturnPending } from '../../utils/styleMatch/session';
 import {
   createQuizReducer,
   initQuizState,
@@ -15,22 +16,43 @@ import QuizResult from './QuizResult';
 export const getQuizConfig = (quizId) => config.quizzes.find((q) => q.id === quizId) || null;
 
 /**
+ * Estado restaurado da sessão, validado contra a config atual: respostas
+ * desconhecidas são descartadas e a etapa nunca passa da última pergunta respondida.
+ */
+export function restoreQuizState(quiz, initial) {
+  if (!quiz || !initial || initial.quizId !== quiz.id || initial.version !== quiz.version) return null;
+  const answers = {};
+  let answeredInOrder = 0;
+  for (const q of quiz.questions) {
+    if (!findOption(q, initial.answers?.[q.id])) break;
+    answers[q.id] = initial.answers[q.id];
+    answeredInOrder++;
+  }
+  const step = Math.max(0, Math.min(Number(initial.step) || 0, answeredInOrder, RESULT_STEP));
+  return { quizId: quiz.id, version: quiz.version, step, answers, direction: 'forward' };
+}
+
+/**
  * Motor de quiz genérico: qualquer quiz de quizzes.v1.json roda aqui,
  * sem código específico por categoria.
  */
-export default function QuizRunner({ quizId, onExit, catalog, onRetryCatalog }) {
+export default function QuizRunner({ quizId, onExit, catalog, onRetryCatalog, initial = null, scrollOnMount = false }) {
   const quiz = getQuizConfig(quizId);
   const reducer = useMemo(() => (quiz ? createQuizReducer(quiz) : (s) => s), [quiz]);
-  const [state, dispatch] = useReducer(reducer, quiz, (q) => (q ? initQuizState(q) : null));
+  const restoredState = useMemo(() => restoreQuizState(quiz, initial), [quiz, initial]);
+  const restored = Boolean(restoredState);
+  const [state, dispatch] = useReducer(reducer, null, () => restoredState || (quiz ? initQuizState(quiz) : null));
+  const [runKey, setRunKey] = useState(0); // conta reinícios: eventos uma vez por passada
+  const [leadSent, setLeadSent] = useState(restored && Boolean(initial?.leadSent));
   const titleRef = useRef(null);
   const startedAt = useRef(Date.now());
-  const [runKey, setRunKey] = useState(0); // conta reinícios: eventos uma vez por passada
 
   const base = quiz ? { quiz_id: quiz.id, quiz_version: quiz.version } : {};
+  const isRestoredRun = restored && runKey === 0;
 
-  // quiz_started ao abrir e a cada "Refazer"
+  // quiz_started ao abrir e a cada "Refazer" (não conta de novo ao voltar de um produto)
   useEffect(() => {
-    if (!quiz) return;
+    if (!quiz || isRestoredRun) return;
     startedAt.current = Date.now();
     trackEvent('quiz_started', base);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -41,8 +63,24 @@ export default function QuizRunner({ quizId, onExit, catalog, onRetryCatalog }) 
     titleRef.current?.focus({ preventScroll: true });
   }, [state?.step]);
 
+  // Voltando de um produto: leva a cliente direto ao ponto em que estava
+  useEffect(() => {
+    if (!scrollOnMount) return undefined;
+    const go = () => titleRef.current?.scrollIntoView?.({ block: 'start' });
+    go();
+    const t = setTimeout(go, 500); // a grade de produtos acima pode terminar de carregar e empurrar a página
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Guarda o progresso na sessão da aba (para o botão Voltar do navegador)
+  useEffect(() => {
+    if (!quiz || !state) return;
+    saveQuizSession({ quizId: quiz.id, version: quiz.version, answers: state.answers, step: state.step, leadSent });
+  }, [quiz, state, leadSent]);
+
   // Conclusão: evento, atribuição (sem dados pessoais)
-  const completedRun = useRef(-1);
+  const completedRun = useRef(isRestoredRun && state?.step === RESULT_STEP ? 0 : -1);
   const profileId = state && state.step === RESULT_STEP ? resolveProfile(quiz, state.answers) : null;
   useEffect(() => {
     if (!profileId || completedRun.current === runKey) return;
@@ -63,6 +101,7 @@ export default function QuizRunner({ quizId, onExit, catalog, onRetryCatalog }) 
 
   const restart = () => {
     setRunKey((k) => k + 1);
+    setLeadSent(false);
     dispatch({ type: 'RESTART' });
   };
 
@@ -79,6 +118,10 @@ export default function QuizRunner({ quizId, onExit, catalog, onRetryCatalog }) 
         titleRef={titleRef}
         startedAt={startedAt.current}
         runKey={runKey}
+        restored={isRestoredRun}
+        leadSent={leadSent}
+        onLeadSent={() => setLeadSent(true)}
+        onProductOpen={markReturnPending}
       />
     );
   }
